@@ -18,6 +18,13 @@ const fs = require('fs');
 const path = require('path');
 
 const ALERT_VIDEO = path.join(__dirname, '..', 'data', 'antiuserbot-alert.mp4');
+const attitude = require('./attitudeMessages');
+const mediaFetch = require('./mediaFetch');
+const _cfg = (() => { try { return require('../config'); } catch (_) { return {}; } })();
+// local file data/antiuserbot-alert.mp4 first; else downloaded once from this URL (own repo) and saved there
+const UB_VIDEO_URL = _cfg.antiUserbotVideoUrl || _cfg.kickVideoUrl || 'https://github.com/mrmuneebali907-byte/Muneeb-Bot-videos-/raw/refs/heads/main/VID-20260611-WA0103.mp4';
+const _deps = { getVideo: () => mediaFetch.getBuffer({ key: 'antiuserbot', url: UB_VIDEO_URL, localPath: ALERT_VIDEO }) };   // overridable in tests
+const _lastPause = new Map();   // bot number → ts of the last "removal paused" notice (no spam)
 
 const BOT_SIGNATURES = [
   /powered\s+by\s+xeon/i, /xeon\s*bot/i, /cheems[\s\-_]*bot/i, /ᴄʜᴇᴇᴍs/i,
@@ -114,18 +121,40 @@ async function inspect(sock, msg, ctx) {
   console.log(`[AntiUserbot] ${ids[0]} in ${from.split('@')[0]} → ${reason} (botAdmin=${!!botIsAdmin})`);
   if (!botIsAdmin) return false;   // cannot act without admin rights
 
+  const target = msg.key.participant || sender;
+  const tag = '@' + digits(sender);
   try { await sock.sendMessage(from, { delete: msg.key }); } catch (_) {}
-  let removed = false;
-  try { await sock.groupParticipantsUpdate(from, [msg.key.participant || sender], 'remove'); removed = true; } catch (e) { console.log('[AntiUserbot] remove failed:', e.message); }
-  if (!removed) return true;
 
-  const text =
-    `*[ 𝐌𝐫.𝐌𝐮𝐧𝐞𝐞𝐛 𝐀𝐥𝐢 𝐁𝐨𝐭 ]*\n\n🚫 *Bot Removed!*\n\n👤 @${digits(sender)}\n📋 Reason: ${reason}\n\n🛡️ _Anti-UserBot is active_`;
+  // ORDER (fixed):  1) alert VIDEO  →  2) ONLY IF it went out: remove the bot  →  3) final attitude message.
+  // If the video cannot be delivered the bot is NOT removed automatically (the next message from it retries).
+  // config.antiUserbotRemoveWithoutVideo = true lets removal happen even when the video fails.
+  let videoOk = false;
   try {
-    if (fs.existsSync(ALERT_VIDEO)) await sock.sendMessage(from, { video: fs.readFileSync(ALERT_VIDEO), mimetype: 'video/mp4', caption: text, mentions: [sender] });
-    else await sock.sendMessage(from, { text, mentions: [sender] });
+    const video = await _deps.getVideo();
+    await sock.sendMessage(from, { video, mimetype: 'video/mp4', fileName: 'antiuserbot-alert.mp4', caption: attitude.ubCaption({ user: tag }), mentions: [target] });
+    videoOk = true;
+  } catch (e) { console.log('[AntiUserbot] alert video failed:', e && e.message); }
+
+  if (!videoOk && !_cfg.antiUserbotRemoveWithoutVideo) {
+    const k = digits(sender), last = _lastPause.get(k) || 0;
+    if (Date.now() - last > 10 * 60_000) {
+      _lastPause.set(k, Date.now());
+      try { await sock.sendMessage(from, { text: `⚠️ Unauthorized bot detected: ${tag}\n🛡️ Alert video send nahi ho saki, isliye automatic removal *roka gaya*.\nAdmin chahe to manually remove kare.`, mentions: [target] }); } catch (_) {}
+    }
+    return true;   // handled, but the bot was NOT removed
+  }
+
+  let removed = false;
+  try {
+    const res = await sock.groupParticipantsUpdate(from, [target], 'remove');
+    removed = String((Array.isArray(res) && res[0] && res[0].status) ?? '200') === '200';
+  } catch (e) { console.log('[AntiUserbot] remove failed:', e.message); }
+
+  try {
+    if (removed) await sock.sendMessage(from, { text: attitude.ubFinal({ user: tag, reason }), mentions: [target] });
+    else await sock.sendMessage(from, { text: `⚠️ ${tag} ko remove nahi kar saka (bot ko admin banao ya WhatsApp ne mana kiya).\n📋 Wajah: ${reason}`, mentions: [target] });
   } catch (_) {}
   return true;
 }
 
-module.exports = { inspect, verdict, BOT_SIGNATURES };
+module.exports = { inspect, verdict, BOT_SIGNATURES, _deps };

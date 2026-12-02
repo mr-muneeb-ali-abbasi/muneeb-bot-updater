@@ -110,10 +110,89 @@ function metaFromProto(buf) {
     verified: strs.some(v => /^VERIFIED$/i.test(v)), state: '', role: '', muted: '', pictureUrl: '', _from: 'binary-reply',
   };
 }
+
+// ── Schema-less "readable text" fallback ───────────────────────────────────────────────────────────────────────────────────
+// Real reply seen in the field:  04 9a 01 31 32 30 33 36 33 34 30 34 37 38 32 31 32 34 36 33 32 36 40 6e 65 …  (1312 bytes)
+// = a few header bytes, then the channel id as plain text ("1203634047821246326@newsletter"). It is neither JSON nor protobuf,
+// so instead of guessing a schema we pull out every run of readable text and read the id / invite code / name / description
+// from those runs. The channel ID is validated strictly; name/description are best-effort and marked as such.
+const NEWSLETTER_ID_RE = /(\d{15,22})@newsletter/;
+const BARE_ID_RE = /(?<!\d)(120363\d{10,16})(?!\d)/;
+
+/** readable runs of text in a binary buffer: [{ off, text }] (UTF-8, control bytes and invalid bytes split runs) */
+function carveText(buf, minLen = 2) {
+  const out = [];
+  const str = buf.toString('utf8');                 // invalid bytes become U+FFFD, control bytes stay → both are separators
+  let off = 0, cur = '', curStart = 0;
+  for (const ch of str) {
+    const c = ch.codePointAt(0);
+    const sep = c < 32 || c === 0xfffd || c === 0x7f;
+    if (sep) { if (cur.length >= minLen) out.push({ off: curStart, text: cur }); cur = ''; }
+    else { if (!cur) curStart = off; cur += ch; }
+    off += 1;
+  }
+  if (cur.length >= minLen) out.push({ off: curStart, text: cur });
+  return out;
+}
+
+/** validate and normalise a newsletter id → '120363…@newsletter' or null */
+function validNewsletterId(v) {
+  const m = String(v || '').match(/^(\d{15,22})(@newsletter)?$/);
+  return m ? `${m[1]}@newsletter` : null;
+}
+
+/** try to find an embedded JSON object (some replies wrap JSON in a binary header) */
+function embeddedJson(text) {
+  for (let i = text.indexOf('{'); i !== -1 && i < text.length; i = text.indexOf('{', i + 1)) {
+    let depth = 0, inStr = false, esc = false;
+    for (let j = i; j < text.length; j++) {
+      const ch = text[j];
+      if (inStr) { if (esc) esc = false; else if (ch === '\\') esc = true; else if (ch === '"') inStr = false; continue; }
+      if (ch === '"') inStr = true; else if (ch === '{') depth++; else if (ch === '}' && --depth === 0) {
+        try { const o = JSON.parse(text.slice(i, j + 1)); if (o && typeof o === 'object') return o; } catch (_) {}
+        break;
+      }
+    }
+    if (i > 20000) break;
+  }
+  return null;
+}
+
+/** stray protobuf tag/length bytes that happen to be printable (" * : , ;) stick to the edges of a text run — trim them */
+const trimTag = (t) => String(t).replace(/^[\s"'*:,;]+|[\s"'*:,;]+$/g, '');
+
+function metaFromCarve(buf, hints = {}) {
+  const runs = carveText(buf);
+  const whole = buf.toString('utf8');
+  // 1) embedded JSON with real fields
+  const j = embeddedJson(whole);
+  if (j) { const m = normalizeMeta(j?.data?.xwa2_newsletter_metadata || j?.data || j); if (m) return { ...m, _from: 'embedded-json' }; }
+  // 2) the id — strictly validated; '@newsletter' form preferred; if several ids are present the one nearest to the invite code wins
+  const cands = [];
+  for (const m of whole.matchAll(/(\d{15,22})@newsletter/g)) cands.push({ id: validNewsletterId(m[1]), at: m.index, full: true });
+  for (const m of whole.matchAll(/(?<!\d)(120363\d{10,16})(?!\d)/g)) if (!cands.some(c => c.at === m.index)) cands.push({ id: validNewsletterId(m[1]), at: m.index, full: false });
+  const hintAt = hints.invite ? whole.indexOf(hints.invite) : -1;
+  cands.sort((a, b) => (b.full - a.full) || (hintAt >= 0 ? Math.abs(a.at - hintAt) - Math.abs(b.at - hintAt) : a.at - b.at));
+  const pick = cands.find(c => c.id);
+  const id = pick ? pick.id : null;
+  const idHit = pick ? { 0: pick.id.split('@')[0], index: pick.at } : null;
+  if (!id) return null;
+  const idDigits = id.split('@')[0];
+  const invite = (hints.invite && whole.includes(hints.invite)) ? hints.invite : ((whole.match(/0029V[A-Za-z0-9_-]{8,40}/) || [''])[0]);
+  const skip = (t) => t.includes(idDigits) || t === invite || /^\d+$/.test(t) || /^(ACTIVE|VERIFIED|UNVERIFIED|GUEST|SUBSCRIBER|OWNER|ADMIN|ON|OFF|NEWSLETTER|INVITE|JID|PUBLIC|PRIVATE|NONE)$/i.test(t) || /^https?:\/\//.test(t) || /^[\w-]{1,2}$/.test(t) || /^[\W_]+$/.test(t);
+  // text runs that follow the id, in order of appearance
+  const idPos = idHit ? idHit.index : 0;
+  const after = runs.filter(r => r.off >= idPos && !skip(r.text)).map(r => trimTag(r.text)).filter(t => t.length >= 2 && !skip(t));
+  const name = after.find(t => t.length <= 100) || '';
+  const description = after.filter(t => t !== name).sort((a, b) => b.length - a.length)[0] || '';
+  return { id, name, description, invite, subscribers: null, created: null, verified: /VERIFIED/.test(whole) && !/UNVERIFIED/.test(whole), state: '', role: '', muted: '', pictureUrl: '', _from: 'text-carve' };
+}
+
 function childNode(node, tag) { return Array.isArray(node?.content) ? node.content.find(c => c && c.tag === tag) : null; }
 
 /** raw query → { meta|null, raw: Buffer|null } — used only when the normal Baileys call cannot parse the reply */
 async function rawMetadata(sock, type, key) {
+  const hints = { invite: String(type).toLowerCase() === 'invite' ? key : '' };
   const variables = { fetch_creation_time: true, fetch_full_image: true, fetch_viewer_metadata: true, input: { key, type: String(type).toUpperCase() } };
   const gen = typeof sock.generateMessageTag === 'function' ? sock.generateMessageTag() : undefined;
   const res = await sock.query({
@@ -128,15 +207,20 @@ async function rawMetadata(sock, type, key) {
     const meta = normalizeMeta(j?.data?.xwa2_newsletter_metadata || j?.data || j);
     if (meta) return { meta, raw };
   } catch (_) { /* not JSON */ }
-  return { meta: metaFromProto(raw), raw };         // 2) binary
+  let meta = null;
+  try { meta = metaFromProto(raw); } catch (_) {}          // 2) protobuf-like
+  if (!meta) { try { meta = metaFromCarve(raw, hints); } catch (_) {} }   // 3) schema-less readable text (id is strictly validated)
+  return { meta, raw };
 }
 
-/** printable summary of a raw reply (for `.newsletter debug <link>`) */
+/** printable summary of a raw reply (for `.newsletter debug <link>`): size, FULL hex (first 400 bytes), readable runs, protobuf fields */
 function describeRaw(raw) {
   if (!raw) return '(empty reply)';
-  const items = walkProto(raw);
-  const lines = items.slice(0, 40).map(i => `${i.path} ${i.kind === 'num' ? '#' : '"'}${i.kind === 'num' ? i.value : String(i.value).slice(0, 80)}${i.kind === 'num' ? '' : '"'}`);
-  return `bytes=${raw.length} head=${raw.subarray(0, 24).toString('hex')}\n` + (lines.join('\n') || '(no readable fields)');
+  const hex = raw.subarray(0, 400).toString('hex').replace(/(.{32})/g, '$1\n').trim();
+  const runs = carveText(raw).slice(0, 30).map(r => `@${r.off} ${JSON.stringify(r.text.slice(0, 90))}`);
+  let proto = [];
+  try { proto = walkProto(raw).slice(0, 15).map(i => `${i.path} ${i.kind === 'num' ? '#' + i.value : JSON.stringify(String(i.value).slice(0, 60))}`); } catch (_) {}
+  return `bytes=${raw.length}${raw.length > 400 ? ' (hex shows first 400)' : ''}\n--- HEX ---\n${hex}\n--- READABLE TEXT ---\n${runs.join('\n') || '(none)'}\n--- PROTOBUF FIELDS ---\n${proto.join('\n') || '(none)'}`;
 }
 
 async function fetchChannelMeta(sock, input, opts = {}) {
@@ -189,4 +273,4 @@ function serverIdsFrom(res) {
   return out.sort((a, b) => a - b);
 }
 
-module.exports = { normalizeMeta, parseInput, fetchChannelMeta, serverIdsFrom, walkProto, metaFromProto, describeRaw, rawMetadata };
+module.exports = { normalizeMeta, parseInput, fetchChannelMeta, serverIdsFrom, walkProto, metaFromProto, metaFromCarve, carveText, validNewsletterId, describeRaw, rawMetadata };
