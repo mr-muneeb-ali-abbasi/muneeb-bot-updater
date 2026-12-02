@@ -174,6 +174,8 @@ async function announceUpdateResult(sock) {
 function watch(sock) {
   if (!sock || _timers.has(sock)) return;
   _timers.add(sock);
+  // Admin Guard hooks the group-participant events of every connected socket here (once per connection) — keeps handler.js untouched
+  try { require('./adminGuard').attach(sock); } catch (e) { console.warn('[AdminGuard] attach:', e.message); }
   setTimeout(async () => { if (!(await announceUpdateResult(sock))) setTimeout(() => announceUpdateResult(sock), 30000); }, 12000);
   setTimeout(() => checkOnce(sock), 15000 + Math.floor(Math.random() * 10000));
   const t = setInterval(() => {

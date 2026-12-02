@@ -19,7 +19,8 @@ const DEFAULTS = {   // public repo: no keys here — real keys live in data/aiK
   gemini:  [],
   mistral: [],
 };
-const PROVIDERS = ['groq', 'gemini', 'mistral', 'openrouter', 'cerebras', 'nvidia', 'sambanova', 'github'];
+// chat providers + image-only providers (cloudflare / huggingface are used by utils/imageGen.js, not by the chat engine)
+const PROVIDERS = ['groq', 'gemini', 'mistral', 'openrouter', 'cerebras', 'nvidia', 'sambanova', 'github', 'cloudflare', 'huggingface'];
 
 // where to get a FREE key for each provider (shown by `.aikey providers`)
 const SIGNUP = {
@@ -31,6 +32,8 @@ const SIGNUP = {
   nvidia:     'https://build.nvidia.com  (Get API Key)',
   sambanova:  'https://cloud.sambanova.ai  (API Keys)',
   github:     'https://github.com/settings/personal-access-tokens  (permission: Models → read)',
+  cloudflare: 'IMAGES: dash.cloudflare.com → Workers AI → API token. Key format: ACCOUNT_ID:API_TOKEN  (free daily allocation, FLUX.1-schnell)',
+  huggingface:'IMAGES: huggingface.co/settings/tokens (free read token, monthly free credits)',
 };
 
 function readFile() { try { return JSON.parse(fs.readFileSync(FILE, 'utf8')) || {}; } catch (_) { return {}; } }

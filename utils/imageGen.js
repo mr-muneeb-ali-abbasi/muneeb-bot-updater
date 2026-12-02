@@ -68,10 +68,73 @@ async function hordeImage(prompt) {
   throw new Error('horde timeout');
 }
 
+
+// ── Keyed free-tier providers (skipped silently when no key is stored: `.aikey add <provider> <key>`) ───────────────
+// Keys travel in headers only — never in URLs, never in logs.
+const skip = (m) => Object.assign(new Error(m), { skip: true });
+async function postJson(url, headers, body, ms) {
+  return ftimeout(url, { method: 'POST', headers: { 'Content-Type': 'application/json', ...headers }, body: JSON.stringify(body) }, ms);
+}
+function fromB64(b64) { const buf = Buffer.from(String(b64 || ''), 'base64'); if (!isImage(buf)) throw new Error('response is not an image'); return buf; }
+
+/** Cloudflare Workers AI — FLUX.1 [schnell]. Key format  ACCOUNT_ID:API_TOKEN */
+async function cloudflareImage(prompt) {
+  const list = keys.usable('cloudflare', 'img'); if (!list.length) throw skip('no cloudflare key');
+  let last;
+  for (const k of list) {
+    const i = k.indexOf(':'); if (i < 1) { last = new Error('cloudflare key must be ACCOUNT_ID:API_TOKEN'); continue; }
+    const acct = k.slice(0, i), token = k.slice(i + 1);
+    try {
+      const r = await postJson(`https://api.cloudflare.com/client/v4/accounts/${encodeURIComponent(acct)}/ai/run/@cf/black-forest-labs/flux-1-schnell`, { Authorization: `Bearer ${token}` }, { prompt, steps: 6 }, 60000);
+      if (!r.ok) { const e = new Error(`cloudflare HTTP ${r.status}`); e.status = r.status; throw e; }
+      const d = await r.json();
+      if (d && d.success === false) throw new Error('cloudflare: ' + (d.errors && d.errors[0] && d.errors[0].message || 'request failed'));
+      const buf = fromB64(d && d.result && d.result.image);
+      keys.ok(k, 'img'); return buf;
+    } catch (e) { last = e; keys.report(k, 'img', e.status || 0); }
+  }
+  throw last || skip('no cloudflare key');
+}
+
+/** NVIDIA NIM (build.nvidia.com) — FLUX.1 schnell; uses the same `nvidia` key as the chat engine */
+async function nvidiaImage(prompt) {
+  const list = keys.usable('nvidia', 'img'); if (!list.length) throw skip('no nvidia key');
+  let last;
+  for (const k of list) {
+    try {
+      const r = await postJson('https://ai.api.nvidia.com/v1/genai/black-forest-labs/flux.1-schnell', { Authorization: `Bearer ${k}`, Accept: 'application/json' }, { prompt, width: 1024, height: 1024, seed: 0, steps: 4 }, 60000);
+      if (!r.ok) { const e = new Error(`nvidia HTTP ${r.status}`); e.status = r.status; throw e; }
+      const d = await r.json();
+      const buf = fromB64(d && d.artifacts && d.artifacts[0] && d.artifacts[0].base64);
+      keys.ok(k, 'img'); return buf;
+    } catch (e) { last = e; keys.report(k, 'img', e.status || 0); }
+  }
+  throw last || skip('no nvidia key');
+}
+
+/** Hugging Face Inference Providers — FLUX.1 [schnell] (free monthly credits with a free token) */
+async function huggingfaceImage(prompt) {
+  const list = keys.usable('huggingface', 'img'); if (!list.length) throw skip('no huggingface key');
+  let last;
+  for (const k of list) {
+    try {
+      const r = await postJson('https://router.huggingface.co/hf-inference/models/black-forest-labs/FLUX.1-schnell', { Authorization: `Bearer ${k}`, Accept: 'image/png' }, { inputs: prompt }, 70000);
+      if (!r.ok) { const e = new Error(`huggingface HTTP ${r.status}`); e.status = r.status; throw e; }
+      const buf = Buffer.from(await r.arrayBuffer());
+      if (!isImage(buf)) throw new Error('huggingface: reply is not an image');
+      keys.ok(k, 'img'); return buf;
+    } catch (e) { last = e; keys.report(k, 'img', e.status || 0); }
+  }
+  throw last || skip('no huggingface key');
+}
+
 function sources(prompt, size = 1024) {
   const p = enc(prompt);
   const poll = (model) => () => getImage(`https://image.pollinations.ai/prompt/${p}?model=${model}&width=${size}&height=${size}&seed=${seed()}&nologo=true&private=true&enhance=false`);
   return [
+    { api: 'cloudflare/flux-schnell', run: () => cloudflareImage(prompt) },   // keyed free tiers first (fail fast & silently without a key)
+    { api: 'nvidia/flux-schnell',     run: () => nvidiaImage(prompt) },
+    { api: 'huggingface/flux-schnell', run: () => huggingfaceImage(prompt) },
     { api: 'pollinations/flux',  run: poll('flux') },
     { api: 'pollinations/turbo', run: poll('turbo') },
     { api: 'gemini-image',       run: () => geminiImage(prompt) },
@@ -95,7 +158,7 @@ async function generate(prompt, opts = {}) {
       const buffer = await s.run();
       if (isImage(buffer)) { console.log('[ImageGen] ✅', s.api, buffer.length + 'B'); return { buffer, api: s.api }; }
       throw new Error('invalid image');
-    } catch (e) { last = e; errs.push(`${s.api}: ${e.message}`); console.log('[ImageGen] ❌', s.api, e.message); }
+    } catch (e) { if (e && e.skip) continue; last = e; errs.push(`${s.api}: ${e.message}`); console.log('[ImageGen] ❌', s.api, e.message); }
   }
   const e = new Error('all image APIs failed — ' + errs.slice(-3).join(' | ')); e.cause = last; throw e;
 }
