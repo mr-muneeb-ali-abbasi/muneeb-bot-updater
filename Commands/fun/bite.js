@@ -32,7 +32,7 @@ const SOURCES = [
 ];
 
 // ── Fetch Bite GIF ──
-async function fetchBiteGif() {
+async function fetchBiteGifPrimary() {
   let lastErr;
 
   for (const src of SOURCES) {
@@ -126,6 +126,12 @@ const CAPTIONS = [
   "CHOMP! {a} just bit {b} \ud83d\ude08",
   "{a} \ud83d\ude08 {b} \u2014 ouch, that's a bite!"
 ];
+
+// Fallback chain (utils/gifProviders.js): the original provider above is still tried FIRST, exactly as before.
+async function fetchBiteGif() {
+  try { return await fetchBiteGifPrimary(); }
+  catch (e) { return require('../../utils/gifProviders').fallback('bite', e); }
+}
 
 module.exports = {
   name: 'bite',

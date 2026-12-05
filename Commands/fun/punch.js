@@ -22,7 +22,7 @@ const SOURCES = [
 ];
 
 // ── Fetch Punch GIF ──
-async function fetchPunchGif() {
+async function fetchPunchGifPrimary() {
   let lastErr;
 
   for (const src of SOURCES) {
@@ -116,6 +116,12 @@ const CAPTIONS = [
   "POW! {a} just punched {b} \ud83d\udc4a\ud83d\ude20",
   "{a} \ud83d\udc4a {b} \u2014 right on target!"
 ];
+
+// Fallback chain (utils/gifProviders.js): the original provider above is still tried FIRST, exactly as before.
+async function fetchPunchGif() {
+  try { return await fetchPunchGifPrimary(); }
+  catch (e) { return require('../../utils/gifProviders').fallback('punch', e); }
+}
 
 module.exports = {
   name: 'punch',

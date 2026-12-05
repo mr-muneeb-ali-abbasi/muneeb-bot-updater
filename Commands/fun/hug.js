@@ -32,7 +32,7 @@ const SOURCES = [
 ];
 
 // ── Fetch Hug GIF ──
-async function fetchHugGif() {
+async function fetchHugGifPrimary() {
   let lastErr;
 
   for (const src of SOURCES) {
@@ -140,6 +140,12 @@ const CAPTIONS = [
   '{a} hugs {b} like they are the whole world 🌍💗',
   '{a} 🤗 + {b} 🤗 = Perfect Hug ✨'
 ];
+
+// Fallback chain (utils/gifProviders.js): the original provider above is still tried FIRST, exactly as before.
+async function fetchHugGif() {
+  try { return await fetchHugGifPrimary(); }
+  catch (e) { return require('../../utils/gifProviders').fallback('hug', e); }
+}
 
 module.exports = {
   name: 'hug',

@@ -32,7 +32,7 @@ const SOURCES = [
 ];
 
 // ── Fetch Slap GIF ──
-async function fetchSlapGif() {
+async function fetchSlapGifPrimary() {
   let lastErr;
 
   for (const src of SOURCES) {
@@ -126,6 +126,12 @@ const CAPTIONS = [
   "SLAP! {a} just slapped {b} \ud83d\udc4b\ud83d\ude24",
   "{a} \ud83d\udc4b {b} \u2014 that's gonna leave a mark!"
 ];
+
+// Fallback chain (utils/gifProviders.js): the original provider above is still tried FIRST, exactly as before.
+async function fetchSlapGif() {
+  try { return await fetchSlapGifPrimary(); }
+  catch (e) { return require('../../utils/gifProviders').fallback('slap', e); }
+}
 
 module.exports = {
   name: 'slap',
