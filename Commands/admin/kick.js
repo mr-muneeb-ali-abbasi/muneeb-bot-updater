@@ -87,8 +87,8 @@ module.exports = {
 
       if (isTryingToKickOwner) {
         await extra.reply(
-          `⚠️ *𝙯𝙮𝙬𝙪𝙬𝙪𝙬𝙪 𝙯𝙮𝙬𝙪𝙬𝙪𝙬𝙪 ⚠️*\n\n` +
-          `👑 *𝙯𝙮𝙬𝙪𝙬𝙪𝙬𝙪 𝙯𝙮𝙬𝙪𝙬𝙪𝙬𝙪!* 𝙯𝙮𝙬𝙪𝙬𝙪𝙬𝙪 😎✨\n\n` +
+          `⚠️ *Permission Denied ⚠️*\n\n` +
+          `👑 *He is my Owner!* I cannot kick my owner. 😎✨\n\n` +
           `*Nice try, but respect the Boss!* 🫡`
         );
         // Owner ko list se hata do, baki kick ho
