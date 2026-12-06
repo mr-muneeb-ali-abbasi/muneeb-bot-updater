@@ -18,7 +18,7 @@ const GIPHY_API_KEY = process.env.GIPHY_API_KEY || 'vyYf8iZZyE6JI1LkCYwURqmINBj3
 
 const SEARCHES = ["queen", "all hail the queen", "queen mode", "queen crown", "royal queen"];
 
-async function fetchQueenGif() {
+async function fetchQueenGifPrimary() {
   let lastErr;
 
   const shuffled = [...SEARCHES].sort(() => Math.random() - 0.5);
@@ -127,6 +127,12 @@ const CAPTIONS = [
   "{b} \ud83d\udc51 has entered QUEEN MODE! All hail the Queen! \u2728",
   "\ud83d\udc51 Make way! {b} is officially the QUEEN! \ud83d\udc78"
 ];
+
+// Fallback chain (utils/gifProviders.js): the original provider above is still tried FIRST, exactly as before.
+async function fetchQueenGif() {
+  try { return await fetchQueenGifPrimary(); }
+  catch (e) { return require('../../utils/gifProviders').fallback('queen', e); }
+}
 
 module.exports = {
   name: 'queen',

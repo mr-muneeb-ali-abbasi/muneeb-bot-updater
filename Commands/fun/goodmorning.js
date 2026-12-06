@@ -18,7 +18,7 @@ const GIPHY_API_KEY = process.env.GIPHY_API_KEY || 'vyYf8iZZyE6JI1LkCYwURqmINBj3
 
 const SEARCHES = ["good morning", "good morning sunshine", "rise and shine"];
 
-async function fetchGoodmorningGif() {
+async function fetchGoodmorningGifPrimary() {
   let lastErr;
 
   const shuffled = [...SEARCHES].sort(() => Math.random() - 0.5);
@@ -127,6 +127,12 @@ const CAPTIONS = [
   "{a} \u2600\ufe0f {b} \u2014 Good Morning, have an amazing day!",
   "Good Morning {b}! Sending sunshine from {a} \u2600\ufe0f\ud83d\udc9b"
 ];
+
+// Fallback chain (utils/gifProviders.js): the original provider above is still tried FIRST, exactly as before.
+async function fetchGoodmorningGif() {
+  try { return await fetchGoodmorningGifPrimary(); }
+  catch (e) { return require('../../utils/gifProviders').fallback('goodmorning', e); }
+}
 
 module.exports = {
   name: 'goodmorning',
