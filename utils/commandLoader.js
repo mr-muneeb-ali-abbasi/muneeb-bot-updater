@@ -1,4 +1,6 @@
 'use strict';
+require('./httpFix');   // fixes "Parse Error: Header overflow" for every download/search library (see utils/httpFix.js)
+
 /**
  * Command Loader — loads all commands from commands/ subdirectories.
  * Supports hot-reload: clears require.cache before re-loading (used after GitHub update).
@@ -10,7 +12,7 @@ const path = require('path');
 const COMMANDS_PATH = path.join(__dirname, '..', 'commands');
 const SKIP_DIRS     = new Set(['lib', 'data']);
 
-// ── Hot-reload: kaun si utils/ files .reload par dobara load hoti hain ───────────────────────────
+// ── Hot-reload: kaun si utils/ files .reload par dobara load hoti hain ──────────────────────────────────────────────────────────
 // Sirf wo "helper" files jinme koi chalta hua timer / connection / zaroori yaad-dasht nahi hai.
 // Naye files (commands/ ya utils/ me) apne aap load ho jate hain — yahan likhne ki zaroorat nahi.
 // NAHI chhuti (restart se hi badlengi): handler.js, Panel/, config.js, database.js, utils/warp, keepAlive, memoryGuard,
