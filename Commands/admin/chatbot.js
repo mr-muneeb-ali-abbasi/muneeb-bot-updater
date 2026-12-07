@@ -81,7 +81,7 @@ setInterval(() => {
   for (const [k, t] of userCooldown) if (now - t > USER_CD_MS * 10) userCooldown.delete(k);
 }, 5 * 60_000).unref();
 
-// ── Natural Language Command Detection ──────────────────────────────────────────────────────────────────
+// ── Natural Language Command Detection ──────────────────────────────────────────────────────────
 // RESTRICTED: user is asking bot to do admin/owner actions → BLOCK immediately
 const NL_RESTRICTED = [
   { re: /\b(ban\s*(karo?|kar\s*do|de\s*do)|isko\s*ban|use\s*ban)\b/i,                label: 'ban' },
@@ -495,9 +495,9 @@ function addToHistory(senderId, userMsg, botMsg) {
   conversationHistory.set(require('../../utils/botScope').key(senderId), hist);
 }
 
-// ───────────────────────────────────────────────────────────────────────────────────────
+// ───────────────────────────────────────────────────────────────────────────────
 // .chatbot on/off/dm command handler  (ownerOnly — enforced in chatbotsettings)
-// ───────────────────────────────────────────────────────────────────────────────────────
+// ───────────────────────────────────────────────────────────────────────────────
 async function handleChatbotCommand(sock, chatId, message, matchArg, ctx) {
   const senderId     = ctx?.sender || message.key.participant || message.key.remoteJid;
   const isGroup      = chatId.endsWith('@g.us');
@@ -767,15 +767,18 @@ async function handleChatbotCommand(sock, chatId, message, matchArg, ctx) {
   });
 }
 
-// ───────────────────────────────────────────────────────────────────────────────────────
+// ───────────────────────────────────────────────────────────────────────────────
 // Main chatbot response handler (called from handler.js)
-// ───────────────────────────────────────────────────────────────────────────────────────
+// ───────────────────────────────────────────────────────────────────────────────
 async function handleChatbotResponse(sock, chatId, message, userMessage, senderId, handlerIsOwner) {
   // ── Sanity checks ─────────────────────────────────────────────────────────────────────────────────────
   if (!userMessage?.trim()) return;
 
   const isOwner = (typeof handlerIsOwner === 'boolean') ? handlerIsOwner : isOwnerJid(senderId);
   const botId   = String(sock.user?.id || '').split('@')[0].split(':')[0].replace(/[^0-9]/g, '');
+
+  // Owner assistant: every group text message is remembered (memory only, 48 h) so the VERIFIED owner can later ask for complaints.
+  if (chatId.endsWith('@g.us')) { try { require('../../utils/ownerAssistant').record(chatId, message, userMessage, senderId); } catch (_) {} }
 
   // ── GROUP: chatbot must be ON for this group (per-bot isolated) ────────────────────────────────────────────────
   // Each bot session stores its own chatbot settings — no cross-session bleed.
@@ -794,7 +797,7 @@ async function handleChatbotResponse(sock, chatId, message, userMessage, senderI
     // personal chat must never leak into another person's chat.
     const _dmDb      = getDb();
     const dmEnabled  = _dmDb ? _dmDb.getBotSetting(botId, dmSettingKey(chatId), false) : false;
-    if (!dmEnabled) return;
+    if (!dmEnabled && !isOwner) return;     // the verified owner can always talk to the bot in DM — no `.chatbot dm on` needed
   }
 
   // ── "Tu kaun hai / kaunsa AI / kaunsi API / kisne banaya" → fixed answer, never sent to an AI ──
@@ -806,7 +809,16 @@ async function handleChatbotResponse(sock, chatId, message, userMessage, senderI
     return;
   }
 
-  // ── SECURITY: Block natural language admin/owner command requests ─────────────
+  // ── OWNER ONLY: natural questions about the group (complaints / who misbehaved / what is going on) ──
+  // Needs the VERIFIED owner flag; answers come only from messages the bot actually received. Everybody else skips this block.
+  if (isOwner) {
+    try {
+      const handled = await require('../../utils/ownerAssistant').handle(sock, chatId, message, userMessage, senderId);
+      if (handled) return;
+    } catch (e) { console.warn('[Chatbot] ownerAssistant:', e.message); }
+  }
+
+  // ── SECURITY: Block natural language admin/owner command requests ───────────────────────────────────────────────────────────
   // Detect BEFORE AI call so AI cannot be manipulated into pretending to act
   const nlResult = detectNLCommand(userMessage);
 
@@ -951,7 +963,7 @@ async function handleChatbotResponse(sock, chatId, message, userMessage, senderI
       const fallbacks = [
         `Aray yaar, abhi mera dimagh thoda slow chal raha hai — thodi der baad dobara poochna! 😅`,
         `Bhai maafi chahta hoon, abhi server busy hai. Ek minute baad try karo! 🙏`,
-        `Abhi AI engine nahi uthaā — kuch second rukna please, phir reply karunga! ⏳`,
+        `Abhi AI engine nahi uthaa — kuch second rukna please, phir reply karunga! ⏳`,
         `Oops! Abhi meri processing slow hai. Dobara poochho thodi der baad! 😅`,
       ];
       finalText = fallbacks[Math.floor(Math.random() * fallbacks.length)];

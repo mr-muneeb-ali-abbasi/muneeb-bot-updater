@@ -1,5 +1,5 @@
 {
-  "version": "1.6.6",
-  "releaseDate": "2026-11-26",
-  "changelog": "FIX: update ke baad Commands ki nayi files ab sahi load hoti hain (chatbot roast, newsletter, .checkupdate pehle purane reh jate the)\nChatbot: sirf bot ke message ko reply karne par jawab (ladkon ko roast, ladkiyon se halka flirt)\nAI engine naya: free providers + models khud live list se chunta hai (.aikey providers)\nGroup status/link: post ab delete bhi hota hai, sirf kick nahi\nPrivate update repo support: .updatetoken (read-only GitHub token)"
+  "version": "1.7.0",
+  "releaseDate": "2026-12-07",
+  "changelog": "NAYA: .adminguard (naye admin ki 24h nigrani, mass-removal par admin hataya jata hai), owner ke liye group complaint report, .gptimage ab image banata hai\nFIX: .play/.video aur baaki downloaders ka 'Parse Error: Header overflow' (YouTube search), Instagram yt-dlp fallback\nFIX: .kick/.antiuserbot ab pehle video, phir removal, phir attitude message\nFIX: .newsletter binary reply decoder, FAN GIF fallbacks, update ke baad Commands folder ki files\nChatbot: sirf reply par jawab, roast/masti mode, AI engine free providers"
 }
