@@ -32,6 +32,12 @@ function getDb() {
   return _db;
 }
 
+// FIX: Baileys expects `quoted` in the 3rd argument (options), not inside the content object.
+function sendQ(sock, chatId, content) {
+  const { quoted, ...rest } = content || {};
+  return sock.sendMessage(chatId, rest, quoted ? { quoted } : undefined);
+}
+
 // DM chatbot is deliberately scoped to the exact one-to-one chat where the
 // owner enabled it. Never use one bot-wide flag: that would enable chatbot
 // replies in every person's DM after a single `.chatbot dm on`.
@@ -63,7 +69,7 @@ function saveData(data) {
 // ── Per-user conversation memory (chat-format for multi-turn context) ─────────
 // Map<senderId, [{role: 'user'|'assistant', content: string}]>
 const conversationHistory = new Map();
-const MAX_HISTORY         = 20;   // last 20 turns stored
+const MAX_HISTORY         = 20;   // last 20 messages (10 turns) stored
 
 // ── Anti-spam cooldowns ────────────────────────────────────────────────────────────────────────────
 const userCooldown  = new Map();   // senderId → ts
@@ -202,7 +208,7 @@ async function executeNLCmd(sock, chatId, msg, cmdName, category, sender) {
 }
 
 // ── Rude/Badtameezi detection (for roast mode response) ──────────────────────────────────────────────────────────
-const BADTAMEEZI = /\b(badtameezi|behaya|gali|gaali|mat bol|chup[\s_]?karo|shut[\s_]?up|tu[\s_]?kharab|teri[\s_]?ma|tera[\s_]?baap|harami|kamina|nikala|saala|aese|stupid|idiot|ullu|bewakoof|chutiya|madarchod|bhenchod|teri[\s_]?behan|gaandu|nalayak|ghuma|nikammi|lodu|bakchodi|bakloli|tamam|matlab[\s_]?nahi|jaa[\s_]?na|jao[\s_]?yahan[\s_]?se)\b/i;
+const BADTAMEEZI = /\b(badtameezi|behaya|gali|gaali|mat bol|chup[\s_]?karo|shut[\s_]?up|tu[\s_]?kharab|teri[\s_]?ma|tera[\s_]?baap|harami|kamina|saala|stupid|idiot|ullu|bewakoof|chutiya|madarchod|bhenchod|teri[\s_]?behan|gaandu|nalayak|nikammi|lodu|bakchodi|bakloli)\b/i;
 
 // ── Emotion / intent detection ───────────────────────────────────────────────────────────────────────
 const INTENTS = [
@@ -295,6 +301,17 @@ function _contexts(message) {
   return out;
 }
 function _digits(j) { return String(j || '').split('@')[0].split(':')[0].replace(/[^0-9]/g, ''); }
+function _quotedText(message) {
+  for (const c of _contexts(message)) {
+    const q = c.quotedMessage;
+    if (!q) continue;
+    const u = _unwrap(q);
+    const t = u.conversation || u.extendedTextMessage?.text || u.imageMessage?.caption ||
+              u.videoMessage?.caption || u.documentMessage?.caption || '';
+    if (t) return { text: String(t).slice(0, 300), participant: c.participant || '' };
+  }
+  return null;
+}
 function isAddressedToBot(sock, message, userMessage) {
   const mine = new Set([_digits(sock.user?.id), _digits(sock.user?.lid)].filter(Boolean));   // phone-number id AND lid id (groups use LIDs)
   if (!mine.size) return false;
@@ -479,6 +496,8 @@ TU YEH KABHI NAHI KARTA:
 • Bot prefix commands (.ban, .kick etc.) simulate karna BILKUL NAHI — real action ho ya na ho
 • "Main kar deta hoon" ya "Done!" type fake confirmations NAHI — log confused ho jaate hain
 ${ownerLine}${emotionGuide}${mastiBlock}
+Agar message ke shuru mein [Reply context: ...] likha ho to samajh ki user usi message ka jawab de raha hai — us baat ke hisaab se seedha jawab do, context ko dobara copy mat karo.
+
 Jawab de: natural, engaging, aur helpful. Max 4 lines unless explanation needed.`;
 }
 
@@ -517,7 +536,7 @@ async function handleChatbotCommand(sock, chatId, message, matchArg, ctx) {
       // Show current mood status
       const _mdb = getDb();
       const currentMood = _mdb ? _mdb.getBotSetting(botId, moodKey, 'roast') : 'roast';
-      return sock.sendMessage(chatId, {
+      return sendQ(sock, chatId, {
         text:
           `╭━━━━━━━━━━━━━━━━━━━━━━━━╮\n` +
           `┃ 🎭 *CHATBOT MOOD*\n` +
@@ -537,7 +556,7 @@ async function handleChatbotCommand(sock, chatId, message, matchArg, ctx) {
 
     if (moodSubcommand === 'simple' || moodSubcommand === 'roast') {
       { const _mdb2 = getDb(); if (_mdb2) _mdb2.setBotSetting(botId, moodKey, moodSubcommand); }
-      return sock.sendMessage(chatId, {
+      return sendQ(sock, chatId, {
         text:
           `✅ *Mood set to ${moodSubcommand.toUpperCase()}!*\n\n` +
           (moodSubcommand === 'roast'
@@ -547,7 +566,7 @@ async function handleChatbotCommand(sock, chatId, message, matchArg, ctx) {
       });
     }
 
-    return sock.sendMessage(chatId, {
+    return sendQ(sock, chatId, {
       text: `❌ Invalid mood: \`${moodSubcommand}\`\n\nUse: *simple* or *roast*`,
       quoted: message,
     });
@@ -557,7 +576,7 @@ async function handleChatbotCommand(sock, chatId, message, matchArg, ctx) {
   // .chatbot dm / .chatbot dm on / .chatbot dm off
   if (matchArg && matchArg.toLowerCase().startsWith('dm')) {
     if (isGroup) {
-      return sock.sendMessage(chatId, {
+      return sendQ(sock, chatId, {
         text:
           `❌ *DM setting group mein nahi lag sakti.*\n\n` +
           `Jis person ke DM mein chatbot chalana hai, usi personal chat mein ` +
@@ -566,7 +585,7 @@ async function handleChatbotCommand(sock, chatId, message, matchArg, ctx) {
       });
     }
     if (!senderIsOwner) {
-      return sock.sendMessage(chatId, {
+      return sendQ(sock, chatId, {
         text: `❌ *Permission Denied!*\n\nChatbot DM settings sirf *bot owner* change kar sakta hai.`,
         quoted: message,
       });
@@ -578,7 +597,7 @@ async function handleChatbotCommand(sock, chatId, message, matchArg, ctx) {
     const dmOn    = db ? db.getBotSetting(botId, currentDmKey, false) : false;
 
     if (!dmArg) {
-      return sock.sendMessage(chatId, {
+      return sendQ(sock, chatId, {
         text:
           `╭━━━❰ 💬 *CHATBOT DM SETTINGS* ❱━━━╮\n` +
           `┃\n` +
@@ -597,13 +616,13 @@ async function handleChatbotCommand(sock, chatId, message, matchArg, ctx) {
 
     if (dmArg === 'on') {
       if (dmOn) {
-        return sock.sendMessage(chatId, {
+        return sendQ(sock, chatId, {
           text: `✅ *Is DM ka chatbot already ON hai!*`,
           quoted: message,
         });
       }
       if (db) db.setBotSetting(botId, currentDmKey, true);
-      return sock.sendMessage(chatId, {
+      return sendQ(sock, chatId, {
         text:
           `╭━━━❰ ✅ *CHATBOT DM ENABLED* ❱━━━╮\n` +
           `┃ 🟢 Sirf is DM mein *ON*\n` +
@@ -616,13 +635,13 @@ async function handleChatbotCommand(sock, chatId, message, matchArg, ctx) {
 
     if (dmArg === 'off') {
       if (!dmOn) {
-        return sock.sendMessage(chatId, {
+        return sendQ(sock, chatId, {
           text: `🔴 *Is DM ka chatbot already OFF hai!*\nEnable karne ke liye: *${BOT_PREFIX}chatbot dm on*`,
           quoted: message,
         });
       }
       if (db) db.setBotSetting(botId, currentDmKey, false);
-      return sock.sendMessage(chatId, {
+      return sendQ(sock, chatId, {
         text:
           `╭━━━❰ ❌ *CHATBOT DM DISABLED* ❱━━━╮\n` +
           `┃ 🔴 Sirf is DM mein *OFF*\n` +
@@ -632,7 +651,7 @@ async function handleChatbotCommand(sock, chatId, message, matchArg, ctx) {
       });
     }
 
-    return sock.sendMessage(chatId, {
+    return sendQ(sock, chatId, {
       text: `❌ Use karo: *${BOT_PREFIX}chatbot dm on* ya *${BOT_PREFIX}chatbot dm off*`,
       quoted: message,
     });
@@ -640,7 +659,7 @@ async function handleChatbotCommand(sock, chatId, message, matchArg, ctx) {
 
   // ── Group-required for on/off ────────────────────────────────────────────────────────────────────────
   if (!isGroup && matchArg && ['on', 'off'].includes(matchArg.toLowerCase())) {
-    return sock.sendMessage(chatId, {
+    return sendQ(sock, chatId, {
       text:
         `🤖 *${BOT_NAME} Chatbot*\n\n` +
         `❌ Group chatbot ON/OFF sirf group ke andar se set karo.\n\n` +
@@ -654,7 +673,7 @@ async function handleChatbotCommand(sock, chatId, message, matchArg, ctx) {
 
   // ── Owner-only check for group on/off ────────────────────────────────────────────────────────────────
   if (!senderIsOwner) {
-    return sock.sendMessage(chatId, {
+    return sendQ(sock, chatId, {
       text: `❌ *Permission Denied!*\n\nYeh command sirf *bot owner* use kar sakta hai.`,
       quoted: message,
     });
@@ -673,7 +692,7 @@ async function handleChatbotCommand(sock, chatId, message, matchArg, ctx) {
   // ── Status query (no argument) ────────────────────────────────────────────────────────────────────────────
   if (!matchArg) {
     const groupOn = isGroup ? isGroupOn() : null;
-    return sock.sendMessage(chatId, {
+    return sendQ(sock, chatId, {
       text:
         `╭━━━❰ 🤖 *AI CHATBOT STATUS* ❱━━━╮\n` +
         `┃\n` +
@@ -692,7 +711,7 @@ async function handleChatbotCommand(sock, chatId, message, matchArg, ctx) {
         `┃ 🧠 *Bot replies when:*\n` +
         `┃ • Koi REPLY kare (group mein)\n` +
         `┃ • Koi @mention kare\n` +
-        `┃ • DM ON ho → sab directly baat kar sakte\n` +
+        `┃ • Sirf us DM mein jahan *dm on* kiya ho\n` +
         `┃\n` +
         `╰━━━━━━━━━━━━━━━━━━━━━━━━━━╯\n\n` +
         `> *ᴘᴏᴡᴇʀᴇᴅ  ʙʏ ${BOT_NAME}*`,
@@ -704,19 +723,19 @@ async function handleChatbotCommand(sock, chatId, message, matchArg, ctx) {
 
   if (mode === 'on') {
     if (!isGroup) {
-      return sock.sendMessage(chatId, {
+      return sendQ(sock, chatId, {
         text: `❌ Group chatbot ON/OFF group ke andar se karo.\nDM ke liye: *${BOT_PREFIX}chatbot dm on*`,
         quoted: message,
       });
     }
     if (isGroupOn()) {
-      return sock.sendMessage(chatId, {
+      return sendQ(sock, chatId, {
         text: `✅ *Chatbot already ON!* 🤖\nMujhe @mention karo ya reply karo — anytime! 😊`,
         quoted: message,
       });
     }
     if (db) db.setBotSetting(botId, cbKey(chatId), true);
-    return sock.sendMessage(chatId, {
+    return sendQ(sock, chatId, {
       text:
         `╭━━━❰ ✅ *AI CHATBOT ACTIVE* ❱━━━╮\n` +
         `┃ 🟢 Status: *ON*\n` +
@@ -731,19 +750,19 @@ async function handleChatbotCommand(sock, chatId, message, matchArg, ctx) {
 
   if (mode === 'off') {
     if (!isGroup) {
-      return sock.sendMessage(chatId, {
+      return sendQ(sock, chatId, {
         text: `❌ DM chatbot band karne ke liye: *${BOT_PREFIX}chatbot dm off*`,
         quoted: message,
       });
     }
     if (!isGroupOn()) {
-      return sock.sendMessage(chatId, {
+      return sendQ(sock, chatId, {
         text: `🔴 *Chatbot already OFF!*\n\nEnable karne ke liye: *${BOT_PREFIX}chatbot on*`,
         quoted: message,
       });
     }
     if (db) db.setBotSetting(botId, cbKey(chatId), false);
-    return sock.sendMessage(chatId, {
+    return sendQ(sock, chatId, {
       text:
         `╭━━━❰ ❌ *AI CHATBOT DISABLED* ❱━━━╮\n` +
         `┃ 🔴 Status: *OFF*\n` +
@@ -754,7 +773,7 @@ async function handleChatbotCommand(sock, chatId, message, matchArg, ctx) {
     });
   }
 
-  return sock.sendMessage(chatId, {
+  return sendQ(sock, chatId, {
     text:
       `❌ *Galat option:* \`${mode}\`\n\n` +
       `Use karo:\n` +
@@ -773,6 +792,20 @@ async function handleChatbotCommand(sock, chatId, message, matchArg, ctx) {
 async function handleChatbotResponse(sock, chatId, message, userMessage, senderId, handlerIsOwner) {
   // ── Sanity checks ─────────────────────────────────────────────────────────────────────────────────────
   if (!userMessage?.trim()) return;
+
+  // FIX: never answer the bot's own / account's own messages (no self-reply loop)
+  if (message?.key?.fromMe) return;
+  {
+    const _sd = _digits(senderId);
+    const _mine = [_digits(sock.user?.id), _digits(sock.user?.lid)].filter(Boolean);
+    if (_sd && _mine.includes(_sd)) return;
+  }
+
+  // FIX: command messages (.chatbot dm off, .menu ...) are handled by the command system — chatbot must not answer them
+  {
+    const _pfx = String(BOT_PREFIX).replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+    if (new RegExp('^\\s*' + _pfx + '[a-zA-Z]').test(userMessage)) return;
+  }
 
   const isOwner = (typeof handlerIsOwner === 'boolean') ? handlerIsOwner : isOwnerJid(senderId);
   const botId   = String(sock.user?.id || '').split('@')[0].split(':')[0].replace(/[^0-9]/g, '');
@@ -797,7 +830,8 @@ async function handleChatbotResponse(sock, chatId, message, userMessage, senderI
     // personal chat must never leak into another person's chat.
     const _dmDb      = getDb();
     const dmEnabled  = _dmDb ? _dmDb.getBotSetting(botId, dmSettingKey(chatId), false) : false;
-    if (!dmEnabled && !isOwner) return;     // the verified owner can always talk to the bot in DM — no `.chatbot dm on` needed
+    // FIX: no owner bypass any more — `.chatbot dm off` must really stop replies (owner included).
+    if (!dmEnabled) return;
   }
 
   // ── "Tu kaun hai / kaunsa AI / kaunsi API / kisne banaya" → fixed answer, never sent to an AI ──
@@ -824,7 +858,7 @@ async function handleChatbotResponse(sock, chatId, message, userMessage, senderI
 
   if (nlResult?.type === 'restricted') {
     await showTyping(sock, chatId);
-    await sock.sendMessage(chatId, {
+    await sendQ(sock, chatId, {
       text:
         `🚫 *Bhai, yeh kaam mujhse nahi hoga!*\n\n` +
         `Main chatbot hoon — *${nlResult.label}* jaise admin/owner actions execute karna mera kaam nahi hai.\n\n` +
@@ -849,7 +883,7 @@ async function handleChatbotResponse(sock, chatId, message, userMessage, senderI
     } else if (nlResult.hint) {
       // Has a hint only — send natural assistant reply
       await showTyping(sock, chatId);
-      await sock.sendMessage(chatId, {
+      await sendQ(sock, chatId, {
         text:
           `🤖 *Yeh lo!*\n\n` +
           `Yeh karne ke liye yeh command use karo:\n\n` +
@@ -902,22 +936,22 @@ async function handleChatbotResponse(sock, chatId, message, userMessage, senderI
   }
 
   // ── Anti-spam cooldown ───────────────────────────────────────────────────────────────────────────────────
-  // Directly-addressed or owner → bypass user cooldown
-  // Plain group messages → 15 s per-user cooldown
-  const now = Date.now();
+  // Owner bypasses. DM uses a short 1 s flood gate (user is waiting for a reply), groups 3 s.
+  const now      = Date.now();
+  const _ckey    = require('../../utils/botScope').key(senderId);
+  const floodMs  = chatId.endsWith('@g.us') ? FLOOD_CD_MS : 1_000;
   if (!isOwner) {
-    const lastTs = userCooldown.get(require('../../utils/botScope').key(senderId)) || 0;
-    if (now - lastTs < FLOOD_CD_MS) return;      // 3 s per user — stops spam, normal back-and-forth is unaffected
+    const lastTs = userCooldown.get(_ckey) || 0;
+    if (now - lastTs < floodMs) return;
   }
-  // Always update cooldown after passing the gate
-  if (!isOwner) userCooldown.set(require('../../utils/botScope').key(senderId), now);
 
   // ── Concurrent call limiter ──────────────────────────────────────────────────────────────────────────────────
-  // Prevents API rate-limit when 5+ users chat simultaneously
   if (_activeChatbotCalls >= MAX_CHATBOT_CONCURRENT) {
     console.log(`[Chatbot] ⏸ Busy (${_activeChatbotCalls} active) — skipping ${senderId.split('@')[0]}`);
     return;
   }
+  // Cooldown is set only once the request is actually accepted
+  if (!isOwner) userCooldown.set(_ckey, now);
   _activeChatbotCalls++;
 
   try {
@@ -952,7 +986,15 @@ async function handleChatbotResponse(sock, chatId, message, userMessage, senderI
     await showTyping(sock, chatId);
 
     // ── Call AI engine — pass senderId for per-user queue ───────────────────────────────────────────────────────────
-    const result = await getAIResponse(systemPrompt, userMessage, history, senderId);
+    // FIX: if the user REPLIED to a message, give the AI that message as context so the answer fits the reply
+    let aiMessage = userMessage;
+    const quoted = _quotedText(message);
+    if (quoted) {
+      const mine = [_digits(sock.user?.id), _digits(sock.user?.lid)].filter(Boolean);
+      const fromBot = !quoted.participant || mine.includes(_digits(quoted.participant));
+      aiMessage = `[Reply context: user ne ${fromBot ? 'tumhare pichle message' : 'is message'} ka reply kiya: "${quoted.text}"]\n${userMessage}`;
+    }
+    const result = await getAIResponse(systemPrompt, aiMessage, history, senderId);
 
     let finalText;
     if (result?.text) {
