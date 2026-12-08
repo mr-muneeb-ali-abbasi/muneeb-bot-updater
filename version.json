@@ -1,5 +1,4 @@
 {
-  "version": "1.7.0",
+  "version": "1.7.1",
   "releaseDate": "2026-12-07",
-  "changelog": "NAYA: .adminguard (naye admin ki 24h nigrani, mass-removal par admin hataya jata hai), owner ke liye group complaint report, .gptimage ab image banata hai\nFIX: .play/.video aur baaki downloaders ka 'Parse Error: Header overflow' (YouTube search), Instagram yt-dlp fallback\nFIX: .kick/.antiuserbot ab pehle video, phir removal, phir attitude message\nFIX: .newsletter binary reply decoder, FAN GIF fallbacks, update ke baad Commands folder ki files\nChatbot: sirf reply par jawab, roast/masti mode, AI engine free providers"
-}
+  "changelog":
