@@ -641,9 +641,9 @@ const _handleMessageInner = async (sock, msg) => {
                 // 'auto' = jo bhi zaban bol raha hai usi mein sahi se sune (pehle forced
                 // Hindi tha, isliye kisi aur zaban mein bolne par galat sunta tha).
                 let transcript = await stt.transcribeAudio(audioBuffer, { language: 'auto' });
-                const looksCJK = (t) => /[\u3040-\u30ff\u3400-\u9fff\uac00-\ud7af]/.test(t || '');
+                const looksCJK = (t) => /[぀-ヿ㐀-鿿가-힯]/.test(t || '');
                 // chhote clips mein 'auto' kabhi-kabhi Chinese/Japanese/Korean samajh leta
-                // hai jab asal mein Hindi/Urdu bola gaya ho \u2014 ek safety retry forced-Hindi se.
+                // hai jab asal mein Hindi/Urdu bola gaya ho — ek safety retry forced-Hindi se.
                 if (transcript && looksCJK(transcript) && transcript.length < 12) {
                   try {
                     const retry = await stt.transcribeAudio(audioBuffer, { language: config.voiceLanguage || 'hi' });
@@ -682,14 +682,17 @@ const _handleMessageInner = async (sock, msg) => {
                 }
 
                 const tts = require('./utils/ttsEngine');
-                const forcedVoices = out.voiceLang ? tts.voicesForLang(out.voiceLang) : null;
+                // NOTE: out.voiceLang / tts.voicesForLang() used to be referenced here but
+                // ttsEngine.js never exported voicesForLang (voiceRouter also never sets
+                // out.voiceLang) — dead code that would have thrown if either ever changed.
+                // textToVoiceNote() already auto-picks the right voice from the text's script.
                 let voiceBuf = null;
-                try { voiceBuf = await tts.textToVoiceNote(out.text, forcedVoices ? { voices: forcedVoices } : {}); }
-                catch (te) { console.error('[VoiceBot] TTS failed (male voice unavailable):', te.message); }
+                try { voiceBuf = await tts.textToVoiceNote(out.text); }
+                catch (te) { console.error('[VoiceBot] TTS failed, sending text instead:', te.stack || te.message); }
                 if (voiceBuf) {
                   await sock.sendMessage(from, { audio: voiceBuf, mimetype: 'audio/ogg; codecs=opus', ptt: true }, { quoted: msg });
                 } else {
-                  // never fall back to a female voice — send the answer as text instead
+                  // TTS failed (ffmpeg / Edge TTS / network issue on this server) — send the answer as text instead
                   await sock.sendMessage(from, { text: out.text }, { quoted: msg });
                 }
               } catch (e) {
@@ -1659,7 +1662,7 @@ const handleGroupUpdate = async (sock, update) => {
           await sock.sendMessage(id, { image: Buffer.from(imgRes.data), caption: wMsg, mentions: [pJid] });
         } catch (_) {
           const fallback = (gs.welcomeMessage || 'Welcome @user to @group! 👋')
-            .replace('@user', `@${pNum}`).replace('@group', groupMetadata.subject || 'the group');
+            .replace(/@user/g, `@${pNum}`).replace(/@group/g, groupMetadata.subject || 'the group');
           try { await sock.sendMessage(id, { text: fallback, mentions: [pJid] }); } catch (_) {}
         }
 
@@ -1739,7 +1742,9 @@ const handleGroupUpdate = async (sock, update) => {
             const imgRes = await axios.get(apiUrl, { responseType: 'arraybuffer', timeout: 4000 });
             await sock.sendMessage(id, { image: Buffer.from(imgRes.data), caption: `Goodbye @${name} 👋 We will never miss you!`, mentions: [pJid] });
           } catch (_) {
-            try { await sock.sendMessage(id, { text: `Goodbye @${pNum} 👋 We will never miss you! 💀`, mentions: [pJid] }); } catch (_) {}
+            const fallback = (gs.goodbyeMessage || 'Goodbye @user 👋 We will never miss you! 💀')
+              .replace(/@user/g, `@${pNum}`).replace(/@group/g, gName || 'the group');
+            try { await sock.sendMessage(id, { text: fallback, mentions: [pJid] }); } catch (_) {}
           }
         }
       }
