@@ -11,12 +11,12 @@ module.exports = {
   category: 'general',
   description: 'Show all available commands',
   usage: '.menu',
-  
+
   async execute(sock, msg, args, extra) {
     try {
       const commands = loadCommands();
       const categories = {};
-      
+
       // Group commands by category
       commands.forEach((cmd, name) => {
         if (cmd.name === name) { // Only count main command names, not aliases
@@ -26,16 +26,16 @@ module.exports = {
           categories[cmd.category].push(cmd);
         }
       });
-      
+
       const ownerNames = Array.isArray(config.ownerName) ? config.ownerName : [config.ownerName];
       const displayOwner = ownerNames[0] || config.ownerName || 'Bot Owner';
-      
+
       let menuText = `╭━━『 *${config.botName}* 』━━╮\n\n`;
       menuText += `👋 Hello @${extra.sender.split('@')[0]}!\n\n`;
       menuText += `⚡ Prefix: ${config.prefix}\n`;
       menuText += `📦 Total Commands: ${commands.size}\n`;
       menuText += `👑 Owner: ${displayOwner}\n\n`;
-      
+
       // General Commands
       if (categories.general) {
         menuText += `┏━━━━━━━━━━━━━━━━━\n`;
@@ -46,7 +46,7 @@ module.exports = {
         });
         menuText += `\n`;
       }
-      
+
       // AI Commands
       if (categories.ai) {
         menuText += `┏━━━━━━━━━━━━━━━━━\n`;
@@ -57,7 +57,7 @@ module.exports = {
         });
         menuText += `\n`;
       }
-      
+
       // Group Commands
       if (categories.group) {
         menuText += `┏━━━━━━━━━━━━━━━━━\n`;
@@ -68,7 +68,7 @@ module.exports = {
         });
         menuText += `\n`;
       }
-      
+
       // Admin Commands
       if (categories.admin) {
         menuText += `┏━━━━━━━━━━━━━━━━━\n`;
@@ -79,7 +79,7 @@ module.exports = {
         });
         menuText += `\n`;
       }
-      
+
       // Owner Commands
       if (categories.owner) {
         menuText += `┏━━━━━━━━━━━━━━━━━\n`;
@@ -90,7 +90,7 @@ module.exports = {
         });
         menuText += `\n`;
       }
-      
+
       // Media Commands
       if (categories.media) {
         menuText += `┏━━━━━━━━━━━━━━━━━\n`;
@@ -101,7 +101,7 @@ module.exports = {
         });
         menuText += `\n`;
       }
-      
+
       // Fun Commands
       if (categories.fun) {
         menuText += `┏━━━━━━━━━━━━━━━━━\n`;
@@ -112,7 +112,7 @@ module.exports = {
         });
         menuText += `\n`;
       }
-      
+
       // Utility Commands
       if (categories.utility) {
         menuText += `┏━━━━━━━━━━━━━━━━━\n`;
@@ -145,7 +145,7 @@ module.exports = {
         });
         menuText += `\n`;
       }
-      
+
       menuText += `╰━━━━━━━━━━━━━━━━━\n\n`;
       menuText += `💡 Type ${config.prefix}help <command> for more info\n`;
       let _botVer = '1.0.0';
@@ -153,12 +153,12 @@ module.exports = {
         _botVer = require('../../utils/localVersion').getLocalVersion().version || '1.0.0';
       } catch (_) {}
       menuText += `🌟 Bot Version: v${_botVer}\n`;
-      
+
       // Send menu with image
       const fs = require('fs');
       const path = require('path');
       const imagePath = path.join(__dirname, '../../utils/bot_image.jpg');
-      
+
       if (fs.existsSync(imagePath)) {
         // Send image with newsletter forwarding context
         const imageBuffer = fs.readFileSync(imagePath);
@@ -182,7 +182,18 @@ module.exports = {
           mentions: [extra.sender]
         }, { quoted: msg });
       }
-      
+
+      // Menu ke neeche ek choti voice note bhi bhejo (image/text ke baad — koi dikkat ho to menu
+      // khud fail nahi hota, bas voice chhoot jaati hai).
+      try {
+        const voiceBuf = await require('../../utils/menuAudio').getMenuVoiceNote();
+        if (voiceBuf) {
+          await sock.sendMessage(extra.from, { audio: voiceBuf, mimetype: 'audio/ogg; codecs=opus', ptt: true }, { quoted: msg });
+        }
+      } catch (e) {
+        console.warn('[menu] voice note send failed:', e.message);
+      }
+
     } catch (error) {
       await extra.reply(`❌ Error: ${error.message}`);
     }
