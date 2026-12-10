@@ -1,5 +1,5 @@
 {
-  "version": "1.7.1",
-  "releaseDate": "2026-12-08",
-  "changelog": "FIX: chatbot DM — .chatbot dm on/off ab sahi se chalta hai (automatic reply band)\nFIX: version.json adhoori ho gayi thi (Invalid JSON) — theek kar di\nNAYA: .adminguard, owner ke liye group complaint report, .gptimage image banata hai\nFIX: .play/.video aur downloaders ka Header overflow error, Instagram fallback\nFIX: .kick/.antiuserbot pehle video, phir removal, phir attitude message"
+  "version": "1.7.2",
+  "releaseDate": "2026-12-10",
+  "changelog": "NAYA: .welcome on/off/set/mention — ab welcome message asal mein kaam karta hai (pehle switch hi missing tha)\nNAYA: .goodbye on/off/set — same fix, goodbye ab fire hota hai\nNAYA: .menu ab image/caption ke baad ek choti voice note bhi bhejta hai\nFIX: voice bot ke andar dead code hataya, TTS fail hone par better error log\nFIX: chatbot DM — .chatbot dm on/off ab sahi se chalta hai (automatic reply band)\nFIX: version.json adhoori ho gayi thi (Invalid JSON) — theek kar di\nNAYA: .adminguard, owner ke liye group complaint report, .gptimage image banata hai\nFIX: .play/.video aur downloaders ka Header overflow error, Instagram fallback\nFIX: .kick/.antiuserbot pehle video, phir removal, phir attitude message"
 }
