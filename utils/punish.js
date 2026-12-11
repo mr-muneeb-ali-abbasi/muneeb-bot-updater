@@ -40,7 +40,12 @@ async function apply(sock, msg, o) {
     return ok ? 'removed' : 'remove_failed';
   };
 
-  if (mode === 'kick') return kick(`🚫 *${label}*\n\n@${id} has been removed.\n📌 ${reason}`);
+  if (mode === 'kick') {
+    let msgText;
+    try { msgText = require('./attitudeMessages').kickFinal({ user: `@${id}` }) + `\n\n📌 ${reason}`; }
+    catch (_) { msgText = `🚫 *${label}*\n\n@${id} has been removed.\n📌 ${reason}`; }
+    return kick(msgText);
+  }
 
   // warn
   const max = Number(config.maxWarnings) || 3;
