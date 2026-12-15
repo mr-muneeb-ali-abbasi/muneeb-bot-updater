@@ -13,6 +13,12 @@
  * `Panel/Public` dono ho gaye hon (server.js `Public` ko pehle dekhta hai) to unhe merge karta hai, aur panel.html kisi
  * purani jagah par pada ho to `Panel/Public/` mein copy kar deta hai.
  *
+ * Duplicate COMMAND FILES (sirf capital/small letter ka fark, jaise antiUserbot.js vs antiuserbot.js) — Linux par
+ * `.update` purani file kabhi delete nahi karta, sirf naya copy karta hai, isliye server par donon reh jati thi aur
+ * command loader dono load karta tha (confusion / inconsistent behaviour, server-se-server alag). removeStaleDuplicates()
+ * ye khud-ba-khud saaf karta hai — har command-folder mein case-duplicate dhoondta hai, sirf asli command (jisme
+ * `name:` aur `execute` ho) rakhta hai, baaki hata deta hai.
+ *
  * Use: require('./caseFix').fixCase(botFolder)  →  ['Commands → commands (renamed)', ...]
  * Kabhi throw nahi karta.
  */
@@ -87,6 +93,53 @@ function healPanelHtml(root, done) {
   } catch (e) { console.warn('[caseFix] panel.html:', e.message); }
 }
 
+// ── Duplicate command files (sirf capital/small letter ka fark) ───────────────────────────────────────────────────────────────────────
+// Linux par `antiUserbot.js` aur `antiuserbot.js` DONO ek saath rehti hain (Windows/mac par ek hi hoti). `.update` sirf files copy karta hai,
+// purani file kabhi delete nahi karta — isliye server par duplicate bach jata tha. Yahan: jo file asli command hai (name + execute) wahi rakhte hain,
+// baaki (jo command nahi hai ya duplicate hai) hata dete hain. Agar dono asli command hon to chhote-akshar wali file rakhte hain (project ki convention).
+// Jin file ke naam par koi doosri file nahi, use kabhi nahi chhuta.
+const OBSOLETE = ['commands/admin/antiUserbot.js'];      // jaani-pehchani purani/ghalat file (utils/antiUserbot.js asli logic hai)
+const looksLikeCommand = (f) => { try { const t = fs.readFileSync(f, 'utf8'); return /\bname\s*:\s*['"`]/.test(t) && /\bexecute\s*[:(]/.test(t); } catch (_) { return false; } };
+
+function removeStaleDuplicates(root) {
+  const removed = [];
+  try {
+    const cmdRoot = path.join(root, 'commands');
+    if (!isDir(cmdRoot)) return removed;
+    for (const cat of fs.readdirSync(cmdRoot)) {
+      const dir = path.join(cmdRoot, cat);
+      if (!isDir(dir)) continue;
+      const groups = new Map();
+      for (const f of fs.readdirSync(dir).filter(n => n.endsWith('.js'))) {
+        const k = f.toLowerCase();
+        if (!groups.has(k)) groups.set(k, []);
+        groups.get(k).push(f);
+      }
+      for (const files of groups.values()) {
+        if (files.length < 2) continue;
+        const cmds = files.filter(f => looksLikeCommand(path.join(dir, f)));
+        let keep;
+        if (cmds.length === 1) keep = cmds[0];
+        else if (cmds.length > 1) keep = cmds.find(f => f === f.toLowerCase()) || cmds[0];
+        else continue;                                           // koi bhi command nahi — kuch mat chhedo
+        for (const f of files) {
+          if (f === keep) continue;
+          try { fs.unlinkSync(path.join(dir, f)); removed.push(`commands/${cat}/${f} (duplicate of ${keep})`); } catch (_) {}
+        }
+      }
+    }
+    for (const rel of OBSOLETE) {                                // case-insensitive FS par ye asli file ko na ud de — sirf tab hatao jab asli command alag naam se maujood ho
+      const f = path.join(root, rel);
+      const real = path.join(path.dirname(f), path.basename(f).toLowerCase());
+      if (fs.existsSync(f) && real !== f && fs.existsSync(real) && fs.readdirSync(path.dirname(f)).includes(path.basename(f)) && !looksLikeCommand(f)) {
+        try { fs.unlinkSync(f); removed.push(`${rel} (obsolete)`); } catch (_) {}
+      }
+    }
+  } catch (e) { console.warn('[caseFix] duplicates:', e.message); }
+  if (removed.length) console.log('[caseFix] duplicate files removed:', removed.join(' | '));
+  return removed;
+}
+
 function fixCase(root) {
   const done = [];
   let entries;
@@ -116,8 +169,9 @@ function fixCase(root) {
     } catch (e) { console.warn(`[caseFix] ${canon}:`, e.message); }
   }
   healPanelHtml(root, done);
+  for (const r of removeStaleDuplicates(root)) done.push('removed ' + r);
   if (done.length) console.log('[caseFix]', done.join(' | '));
   return done;
 }
 
-module.exports = { fixCase };
+module.exports = { fixCase, removeStaleDuplicates };
