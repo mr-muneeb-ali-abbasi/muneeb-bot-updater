@@ -17,6 +17,10 @@
  *   Bot ko group status khud nahi dikhta (Baileys use drop karta hai) — post tabhi milta hai jab uspar
  *   reply karo; reply ke contextInfo se post ka key aa jata hai.
  *   Har attempt console mein [DELETE] / [GS-REVOKE] lines ke saath log hota hai.
+ *
+ * LID-group fix: kai groups ab LID-based hain — reply ke contextInfo mein sirf ek JID-form aata hai, jo
+ * exactly wahi form nahi hota jis par WhatsApp server revoke accept karta hai. Isliye group roster se
+ * bhejne wale ke baaki forms (LID <-> phone) bhi nikal kar saath mein try karte hain.
  */
 
 const { classify, deleteGroupMessage } = require('../../utils/groupStatusRevoke');
@@ -44,7 +48,20 @@ module.exports = {
         return extra.reply('🗑️ Reply to the message you want to delete.\n_Group status delete karne ke liye bhi uspar reply karke *.delete* likho._');
       }
 
-      const forms = [...new Set([ctx.participant, ctx.participantPn, ctx.participantAlt].filter(Boolean))];
+      let forms = [...new Set([ctx.participant, ctx.participantPn, ctx.participantAlt].filter(Boolean))];
+
+      // LID-group fix: bhejne wale ke baaki JID forms (LID <-> phone) group roster se nikaal lo, taaki sahi form ka revoke zaroor jaye
+      try {
+        const md  = await sock.groupMetadata(extra.from);
+        const dig = (j) => String(j || '').split('@')[0].split(':')[0].replace(/[^0-9]/g, '');
+        const have = new Set(forms.map(dig).filter(Boolean));
+        for (const p of md?.participants || []) {
+          const pf = [p.id, p.lid, p.phoneNumber, p.jid].filter(Boolean);
+          if (pf.some((x) => have.has(dig(x)))) for (const x of pf) if (!forms.includes(x)) forms.push(x);
+        }
+        forms = forms.slice(0, 4);
+      } catch (_) {}
+
       const force = FORCE.has(String(args?.[0] || '').toLowerCase());
       const kind  = classify(ctx.quotedMessage);
 
