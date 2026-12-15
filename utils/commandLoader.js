@@ -44,6 +44,9 @@ function loadCommands(hotReload = false) {
 
   const commands = new Map();
 
+  // update ke baad bacha hua duplicate command-file (jaise antiUserbot.js / antiuserbot.js) load se pehle hata do
+  try { require('./caseFix').removeStaleDuplicates(path.join(__dirname, '..')); } catch (_) {}
+
   // Folder ka naam galat case me ho (Commands / COMMANDS) to khud sahi kar do
   if (!fs.existsSync(COMMANDS_PATH)) {
     try { require('./caseFix').fixCase(path.join(__dirname, '..')); } catch (_) {}
@@ -68,6 +71,9 @@ function loadCommands(hotReload = false) {
       try {
         const cmd = require(filePath);
         if (!cmd || !cmd.name) continue;
+        if (commands.has(cmd.name) && commands.get(cmd.name) !== cmd) {
+          console.warn(`[CommandLoader] ⚠️ duplicate command name "${cmd.name}" — ${category}/${file} overrides a previous load`);
+        }
         commands.set(cmd.name, cmd);
         if (Array.isArray(cmd.aliases)) {
           for (const alias of cmd.aliases) commands.set(alias, cmd);
