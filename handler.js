@@ -1799,7 +1799,17 @@ const handleAntilink = async (sock, msg, groupMetadata, opts = {}) => {
     if (payKind) {
       console.log(`[AntiLink] payment-type message (${payKind}) from ${String(sender).split('@')[0]} admin=${!!senderIsAdmin} link=true`);
       try { if (require('./utils/respectGuard').isOurBot(sender, msg)) return false; } catch (_) {}
-    } else if (senderIsAdmin) return false;
+    } else if (senderIsAdmin) {
+      // Ek baar koi normal admin link bhej sakta hai — par turant/baar-baar wahi ya naya invite link
+      // bhejna insaan ka pattern nahi, (fake-admin) bot jaisa hai — isliye burst state yahan bhi
+      // register karte hain taaki repeat admin-spam bhi pakda jaaye (Community "Announcements" group
+      // mein promoted fake bots isi tarah invite links spam karte pakde gaye the).
+      const ab = lg.burst(from, ids);
+      if (ab.first) return false;   // pehli baar — normal admin trust karo
+      console.log(`[AntiLink] repeated link burst from ADMIN ${String(sender).split('@')[0]} (n=${ab.n}) — treating as bot, deleting`);
+      await lg.deleteQueued(sock, msg.key);
+      return true;
+    }
 
     const b = lg.burst(from, ids);
     if (!b.first) { await lg.deleteQueued(sock, msg.key); return true; }
