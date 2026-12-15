@@ -950,6 +950,7 @@ const _handleMessageInner = async (sock, msg) => {
     // jagah sahi "GROUP STATUS WARNING" mile aur poora post delete ho (sirf link nahi).
     if (isGroup && _isLeader && !msg.key.fromMe && groupMetadata && !_agms.detect(msg) && !_antiGM.detectGroupStatus(msg)) {
       try { if (await handleAntilink(sock, msg, groupMetadata, { commands })) return; } catch (_) {}
+      try { if (await handleAntiForward(sock, msg, groupMetadata)) return; } catch (_) {}
     }
     // Resolve bot-admin status ONCE per message — use cache aggressively to avoid live fetches
     // Only fetch if cache is truly empty (first time for this group)
@@ -1098,7 +1099,7 @@ const _handleMessageInner = async (sock, msg) => {
       if (isGroup && _isLeader && groupMetadata && !msg.key.fromMe && database.getGroupSettings(from).antiuserbot) {
         const _ubOwner = isOwner(sender);
         const _ubAdmin = _ubOwner ? false : await isAdmin(sock, sender, from, groupMetadata);
-        if (!_ubOwner && !_ubAdmin) {
+        if (!_ubOwner) {   // admin bhi andar jata hai — inspect() khud sirf payment-card wale admin-bot ko pakadta hai
           const _gone = await _antiUB.inspect(sock, msg, {
             from, sender, senderIsAdmin: _ubAdmin, senderIsOwner: _ubOwner,
             botIsAdmin: await isBotAdmin(sock, from, groupMetadata),
@@ -1648,23 +1649,10 @@ const handleGroupUpdate = async (sock, update) => {
 
       if (action === 'add' && gs.welcome) {
         try {
-          const name     = await getDisplayName(pJid, pNum);
-          let   picUrl   = 'https://img.pyrocdn.com/dbKUgahg.png';
-          try { picUrl = await sock.profilePictureUrl(pJid, 'image'); } catch (_) {}
-          const gName    = groupMetadata.subject || 'the group';
-          const gDesc    = groupMetadata.desc || 'No description';
-          const time     = new Date().toLocaleTimeString('en-US', { hour: '2-digit', minute: '2-digit', hour12: true });
-          const wMsg     = `╭╼━≪•𝙽𝙴𝚆 𝙼𝙴𝙼𝙱𝙴𝚁•≫━╾╮\n┃𝚆𝙴𝙻𝙲𝙾𝙼𝙴: @${name} 👋\n┃Member count: #${groupMetadata.participants.length}\n┃𝚃𝙸𝙼𝙴: ${time}⏰\n╰━━━━━━━━━━━━━━━╯\n\n*@${name}* Welcome to *${gName}*! 🎉\n*Group 𝙳𝙴𝚂𝙲𝚁𝙸𝙿𝚃𝙸𝙾𝙽*\n${gDesc}\n\n> *ᴘᴏᴡᴇʀᴇᴅ ʙʏ ${config.botName}*`;
-          const apiUrl   = `https://api.some-random-api.com/welcome/img/7/gaming4?type=join&textcolor=white&username=${encodeURIComponent(name)}&guildName=${encodeURIComponent(gName)}&memberCount=${groupMetadata.participants.length}&avatar=${encodeURIComponent(picUrl)}`;
-
-          // PERF #4: Hard 4 s timeout on external image API
-          const imgRes = await axios.get(apiUrl, { responseType: 'arraybuffer', timeout: 4000 });
-          await sock.sendMessage(id, { image: Buffer.from(imgRes.data), caption: wMsg, mentions: [pJid] });
-        } catch (_) {
-          const fallback = (gs.welcomeMessage || 'Welcome @user to @group! 👋')
-            .replace(/@user/g, `@${pNum}`).replace(/@group/g, groupMetadata.subject || 'the group');
-          try { await sock.sendMessage(id, { text: fallback, mentions: [pJid] }); } catch (_) {}
-        }
+          const name = await getDisplayName(pJid, pNum);
+          // shared helper (utils/welcomeCard.js) — same DP-card/caption logic .welcome mention bhi use karta hai
+          await require('./utils/welcomeCard').sendWelcomeCard(sock, id, pJid, groupMetadata, { name });
+        } catch (e) { console.error('[Welcome]', e.message); }
 
       } else if (action === 'remove') {
 
@@ -1804,7 +1792,14 @@ const handleAntilink = async (sock, msg, groupMetadata, opts = {}) => {
     if (lg.isOffender(from, ids)) { lg.burst(from, ids); await lg.deleteQueued(sock, msg.key); return true; }
 
     const senderIsAdmin = await isAdmin(sock, sender, from, groupMetadata);
-    if (senderIsAdmin || isOwnerNumber(normalizeJidWithLid(sender).split('@')[0].split(':')[0]) || isOwnerNumber(sender.split('@')[0].split(':')[0])) return false;
+    if (isOwnerNumber(normalizeJidWithLid(sender).split('@')[0].split(':')[0]) || isOwnerNumber(sender.split('@')[0].split(':')[0])) return false;
+    // Payment-card (requestPaymentMessage/sendPaymentMessage …) mein link = doosre bot ka payload — insaan group mein ye bhej hi nahi sakta.
+    // Isliye sender admin ho (jaise koi doosra bot admin bana diya gaya) tab bhi delete hota hai; sirf apne panel-bots exempt.
+    const payKind = lg.paymentKind(msg.message);
+    if (payKind) {
+      console.log(`[AntiLink] payment-type message (${payKind}) from ${String(sender).split('@')[0]} admin=${!!senderIsAdmin} link=true`);
+      try { if (require('./utils/respectGuard').isOurBot(sender, msg)) return false; } catch (_) {}
+    } else if (senderIsAdmin) return false;
 
     const b = lg.burst(from, ids);
     if (!b.first) { await lg.deleteQueued(sock, msg.key); return true; }
@@ -1821,6 +1816,46 @@ const handleAntilink = async (sock, msg, groupMetadata, opts = {}) => {
 };
 
 // ── Anti-group mention ────────────────────────────────────────────────────────
+// ── Anti-Forward — koi bhi forwarded message (text/image/video/document/audio/sticker) group mein allowed nahi ──
+// `.antiforward on/off` + `.antiforward set warn|delete|kick` se configure hota hai (utils/punish.js wahi
+// warn/delete/kick logic use karta hai jo antilink/antitag/nsfw use karte hain). Group-status posts yahan
+// skip hote hain (unhe AntiGMS/AntiGroupMention alag se handle karte hain).
+const handleAntiForward = async (sock, msg, groupMetadata) => {
+  try {
+    if (msg.key.fromMe) return false;
+    const from   = msg.key.remoteJid;
+    const sender = msg.key.participant || msg.key.participantPn || msg.key.remoteJid;
+    const gs     = database.getGroupSettings(from);
+    if (!gs.antiforward) return false;
+    if (!_leader.isLeader(sock, from, groupMetadata)) return false;   // another panel bot in this group handles it
+    if (_antiGM.detectGroupStatus(msg)) return false;
+
+    const m = msg.message || {};
+    const ctxOf = (k) => m[k]?.contextInfo;
+    const isFwd = !!(
+      ctxOf('extendedTextMessage')?.isForwarded || ctxOf('extendedTextMessage')?.forwardingScore ||
+      ctxOf('imageMessage')?.isForwarded        || ctxOf('imageMessage')?.forwardingScore ||
+      ctxOf('videoMessage')?.isForwarded        || ctxOf('videoMessage')?.forwardingScore ||
+      ctxOf('documentMessage')?.isForwarded     || ctxOf('documentMessage')?.forwardingScore ||
+      ctxOf('audioMessage')?.isForwarded        || ctxOf('audioMessage')?.forwardingScore ||
+      ctxOf('stickerMessage')?.isForwarded      || ctxOf('stickerMessage')?.forwardingScore ||
+      m.contextInfo?.isForwarded || m.contextInfo?.forwardingScore
+    );
+    if (!isFwd) return false;
+
+    const senderIsAdmin = await isAdmin(sock, sender, from, groupMetadata);
+    if (senderIsAdmin || isOwnerNumber(normalizeJidWithLid(sender).split('@')[0].split(':')[0]) || isOwnerNumber(sender.split('@')[0].split(':')[0])) return false;
+
+    const botIsAdmin = await isBotAdmin(sock, from, groupMetadata);
+    await require('./utils/punish').apply(sock, msg, {
+      from, target: sender, botIsAdmin,
+      mode: gs.antiforwardAction || 'delete',
+      label: 'Anti-Forward', reason: 'Forwarded messages are not allowed in this group',
+    });
+    return true;
+  } catch (e) { console.error('[AntiForward]', e); return false; }
+};
+
 const handleAntigroupmention = async (sock, msg, groupMetadata, opts = {}) => {
   try {
     const from   = msg.key.remoteJid;
@@ -2024,6 +2059,7 @@ module.exports = {
   handleMessage: handleMessageQueued,
   handleGroupUpdate,
   handleAntilink,
+  handleAntiForward,
   handleAntigroupmention,
   handleGroupStatusStanza,
   installGroupStatusHook,
