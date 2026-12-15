@@ -5,10 +5,15 @@
  *  1. extractText(message): message ke ANDAR ki saari likhi cheezein nikalta hai — sirf text/caption nahi:
  *     payment-note, buttons, list, template, interactive, group-invite card, poll, contact, ad-preview, edited message ... sab.
  *     (Pehle sirf text/caption dekha jata tha, isliye "Payment message" ke andar chhupi link nikal jati thi.)
+ *     Lambe spam strings (bots 4000+ chars ka padding daalte hain) ab poori skip nahi hoti — shuru ka hissa + jitne
+ *     bhi link-jaise tukde mile, wo nikal liye jate hain.
  *  2. hasLink(text): link / invite / t.me / wa.me / bit.ly waghera.
- *  3. burst(): ek spammer 150-200 link ek saath bheje to sirf PEHLE message par poori kaarwai (kick/warn),
+ *  3. paymentKind(message): message payment-card type (requestPaymentMessage waghera) hai to uska naam, warna null.
+ *     Group chat mein koi insaan payment-request/card nahi bhej sakta (WhatsApp Pay sirf 1-to-1 mein hai) — doosre
+ *     bots isse fancy card bana kar link chhupate hain, isliye ye hamesha bot-only payload hai.
+ *  4. burst(): ek spammer 150-200 link ek saath bheje to sirf PEHLE message par poori kaarwai (kick/warn),
  *     baaki sab par sirf tez delete — kick/warn/notice bar-bar nahi.
- *  4. deleteQueued(): deletes ek line mein, thodi gap se — taaki WhatsApp rate-limit na kare aur koi chhoote nahi.
+ *  5. deleteQueued(): deletes ek line mein, thodi gap se — taaki WhatsApp rate-limit na kare aur koi chhoote nahi.
  */
 const SKIP = new Set(['url', 'directPath', 'jpegThumbnail', 'thumbnail', 'mediaKey', 'fileSha256', 'fileEncSha256', 'streamingSidecar', 'scansSidecar',
   'midQualityFileSha256', 'highQualityThumbnail', 'thumbnailDirectPath', 'thumbnailSha256', 'thumbnailEncSha256', 'quotedMessage', 'messageContextInfo',
@@ -16,12 +21,27 @@ const SKIP = new Set(['url', 'directPath', 'jpegThumbnail', 'thumbnail', 'mediaK
   'videoUrl', 'imageUrl', 'thumbnailUrl', 'pngThumbnail', 'fileLength', 'stickerSentTs', 'ptvThumbnail']);
 // har media message mein ye asli WhatsApp CDN ka link/path hota hai (mmg.whatsapp.net) — kabhi group-invite link nahi hota, isliye hamesha skip
 
+const LINK_RES = [
+  /(?:https?:\/\/|www\.)\S{3,}/i,
+  /chat\.whatsapp\.com\/[A-Za-z0-9]{5,}/i,
+  /whatsapp\.com\/(?:channel|invite)\/[A-Za-z0-9]+/i,
+  /\b(?:wa\.me|t\.me|telegram\.me|bit\.ly|tinyurl\.com|discord\.gg|youtu\.be)\/\S+/i,
+];
+// lambe strings (spam bots 4000+ chars ka padding daalte hain) — poori string skip karne ki jagah usme se sirf link-jaise tukde nikalte hain
+const LINK_SCAN_RE = /(?:https?:\/\/|www\.)[^\s"'<>]{3,300}|chat\.whatsapp\.com\/[A-Za-z0-9]{5,}[^\s"'<>]{0,120}|whatsapp\.com\/(?:channel|invite)\/[A-Za-z0-9]+|\b(?:wa\.me|t\.me|telegram\.me|bit\.ly|tinyurl\.com|discord\.gg|youtu\.be)\/[^\s"'<>]+/gi;
+
 function extractText(message) {
   const out = [];
   let nodes = 0;
   const walk = (v, depth, key) => {
-    if (v == null || depth > 14 || nodes++ > 600) return;
-    if (typeof v === 'string') { if (v.length <= 4000) out.push(v); return; }
+    if (v == null || depth > 24 || nodes++ > 4000) return;
+    if (typeof v === 'string') {
+      if (v.length <= 4000) { out.push(v); return; }
+      out.push(v.slice(0, 1500));                                   // shuru ka hissa
+      const found = v.match(LINK_SCAN_RE);                          // aur poori string mein jitne link hain
+      if (found) out.push(...found.slice(0, 30));
+      return;
+    }
     if (typeof v !== 'object' || Buffer.isBuffer(v) || v instanceof Uint8Array) return;
     if (Array.isArray(v)) { for (const x of v) walk(x, depth + 1, key); return; }
     if (v.inviteCode) out.push(`https://chat.whatsapp.com/${v.inviteCode}`);          // groupInviteMessage = asli group link
@@ -35,14 +55,28 @@ function extractText(message) {
   return out.join(' \n ').replace(/\\\//g, '/').replace(/\\u0026/g, '&');
 }
 
-const LINK_RES = [
-  /(?:https?:\/\/|www\.)\S{3,}/i,
-  /chat\.whatsapp\.com\/[A-Za-z0-9]{5,}/i,
-  /whatsapp\.com\/(?:channel|invite)\/[A-Za-z0-9]+/i,
-  /\b(?:wa\.me|t\.me|telegram\.me|bit\.ly|tinyurl\.com|discord\.gg|youtu\.be)\/\S+/i,
-];
 const hasLink = (t) => !!t && LINK_RES.some((r) => r.test(t));
 const hasInvite = (t) => !!t && /chat\.whatsapp\.com\/[A-Za-z0-9]{5,}/i.test(t);
+
+// ── Payment-type messages ──────────────────────────────────────────────────────────────────────────────
+// Group chat mein koi insaan payment-request / payment-card nahi bhej sakta (WhatsApp Pay sirf 1-to-1 mein hai).
+// Doosre bots (jaise fake "MD" bots) isse "fancy card" bana kar link chhupate hain — isliye ye bot-only payload hai.
+const PAYMENT_KEY_RE = /^(requestPaymentMessage|sendPaymentMessage|declinePaymentRequestMessage|cancelPaymentRequestMessage|paymentInviteMessage|paymentInfoMessage|paymentOrderMessage)$/i;
+function paymentKind(message) {
+  let found = null;
+  const walk = (m, depth) => {
+    if (found || !m || typeof m !== 'object' || depth > 8 || Buffer.isBuffer(m) || m instanceof Uint8Array) return;
+    for (const k of Object.keys(m)) {
+      if (SKIP.has(k)) continue;
+      const v = m[k];
+      if (!v || typeof v !== 'object') continue;
+      if (PAYMENT_KEY_RE.test(k)) { found = k; return; }
+      if (v.message && typeof v.message === 'object') walk(v.message, depth + 1);   // ephemeral / viewOnce / edited wrappers
+    }
+  };
+  try { walk(message, 0); } catch (_) {}
+  return found;
+}
 
 // ---- burst / flood control ----
 const _burst = new Map();   // group|sender → { t, n }
@@ -80,4 +114,4 @@ function deleteQueued(sock, key, gapMs = 45, workers = 3) {
   });
 }
 
-module.exports = { extractText, hasLink, hasInvite, burst, isOffender, deleteQueued };
+module.exports = { extractText, hasLink, hasInvite, paymentKind, burst, isOffender, deleteQueued };
