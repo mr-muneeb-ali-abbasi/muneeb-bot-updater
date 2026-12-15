@@ -1,5 +1,5 @@
 {
-  "version": "1.7.2",
-  "releaseDate": "2026-12-10",
-  "changelog": "NAYA: .welcome on/off/set/mention — ab welcome message asal mein kaam karta hai (pehle switch hi missing tha)\nNAYA: .goodbye on/off/set — same fix, goodbye ab fire hota hai\nNAYA: .menu ab image/caption ke baad ek choti voice note bhi bhejta hai\nFIX: voice bot ke andar dead code hataya, TTS fail hone par better error log\nFIX: chatbot DM — .chatbot dm on/off ab sahi se chalta hai (automatic reply band)\nFIX: version.json adhoori ho gayi thi (Invalid JSON) — theek kar di\nNAYA: .adminguard, owner ke liye group complaint report, .gptimage image banata hai\nFIX: .play/.video aur downloaders ka Header overflow error, Instagram fallback\nFIX: .kick/.antiuserbot pehle video, phir removal, phir attitude message"
+  "version": "1.7.3",
+  "releaseDate": "2026-12-15",
+  "changelog": "FIX: .antiuserbot ab sirf ek hi command chalta hai har server par — purani duplicate case-wali file khud-ba-khud saaf ho jaati hai (.update/.reload ke baad)\nFIX: .antiuserbot aur .antilink ab payment-card type forged messages (doosre bots ka link-chhupane ka tareeqa) admin hone par bhi pakadte hain\nFIX: .antiuserbot ab bot ki alert-video fail hone par bhi bot ko remove karta hai (pehle video atak jaye to removal hi ruk jata tha)\nNAYA: .welcome @user (ya reply karke .welcome) — ab 'mention' word likhna zaroori nahi, aur DP-card ke saath aata hai (plain text nahi)\nNAYA: .antiforward command — group mein forwarded messages block (on/off/set warn|delete|kick/get/reset)\nFIX: .delete — LID-wale groups mein group-status/message delete fail hone ka masla theek kiya"
 }
