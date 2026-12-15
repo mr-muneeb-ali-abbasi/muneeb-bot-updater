@@ -8,53 +8,60 @@
  *   .welcome off                                → welcome OFF (group admin / bot owner)
  *   .welcome set <message>                      → custom message set karo (group admin / bot owner)
  *                                                  placeholders: @user (naye member ka mention), @group (group ka naam)
- *   .welcome mention [@user]  (ya kisi member ke message pe reply karke)
- *                                                → USS member ko turant/manually welcome karo — yeh
- *                                                  GENERAL command hai, jab bot public mood mein ho
- *                                                  (selfMode OFF) to koi bhi group member use kar sakta hai.
+ *   .welcome @user   (ya kisi member ke message pe reply karke sirf .welcome)
+ *                                                → USS member ko turant/manually welcome karo (DP-card ke saath,
+ *                                                  bilkul auto-welcome jaisa) — "mention" word likhna zaroori NAHI hai,
+ *                                                  bas @mention karo ya reply karo. Yeh GENERAL command hai: jab bot
+ *                                                  public mood mein ho (selfMode OFF) to koi bhi group member use kar sakta hai.
+ *   .welcome mention @user                      → same as upar (purana syntax bhi chalta rahega)
  *
- * NOTE: handler.js ka actual auto-welcome (join hone par) sirf tabhi chalta hai jab
- * `.welcome on` kiya gaya ho — ye command wahi missing switch hai.
+ * NOTE: handler.js ka actual auto-welcome (join hone par) sirf tabhi chalta hai jab `.welcome on` kiya gaya ho —
+ * ye command wahi missing switch hai. DP-card/caption ka design utils/welcomeCard.js mein hai — handler.js ka
+ * auto-welcome aur yeh command dono wahi shared helper use karte hain, taaki dono jagah EXACT wahi look ho.
  */
 
-const database = require('../../database');
-const perm     = require('../lib/perm');
+const database    = require('../../database');
+const perm        = require('../lib/perm');
+const welcomeCard = require('../../utils/welcomeCard');
 
 const DEFAULT_WELCOME = 'Welcome @user to @group! 👋';
-
-function buildMessage(tpl, pNum, groupName) {
-  return (tpl || DEFAULT_WELCOME)
-    .replace(/@user/g, `@${pNum}`)
-    .replace(/@group/g, groupName || 'the group');
-}
+const RECOGNIZED = new Set(['on', 'off', 'status', 'set', 'mention']);
 
 module.exports = {
   name: 'welcome',
   aliases: ['setwelcome'],
   category: 'admin',
   description: 'Naye member ke join hone par welcome message — on/off, custom message, ya manual trigger',
-  usage: '.welcome on | off | status | set <message> | mention @user',
+  usage: '.welcome on | off | status | set <message> | @user',
   groupOnly: true,
 
   async execute(sock, msg, args, extra) {
     const { from, reply, isAdmin, isOwner, groupMetadata, prefix } = extra;
-    const sub = (args[0] || '').toLowerCase();
+    const subRaw = (args[0] || '').toLowerCase();
 
-    // ── .welcome mention — GENERAL: koi bhi member use kar sakta hai ─────────────────
-    if (sub === 'mention') {
-      const ctx = msg.message?.extendedTextMessage?.contextInfo;
-      const mentionedJids = ctx?.mentionedJid || [];
+    const ctx = msg.message?.extendedTextMessage?.contextInfo;
+    const mentionedJids = ctx?.mentionedJid || [];
+    const hasMentionOrReply = !!(mentionedJids.length || ctx?.participant);
+
+    // ── Manual trigger — "mention" word likhna zaroori nahi, bas @mention ya reply se chal jata hai.
+    //    GENERAL: koi bhi member use kar sakta hai (selfMode/public-mood check handler.js pehle se karta hai). ──
+    const isMentionTrigger = subRaw === 'mention' || (hasMentionOrReply && !RECOGNIZED.has(subRaw));
+    if (isMentionTrigger) {
       const targetJid = mentionedJids[0] || ctx?.participant;
       if (!targetJid) {
-        return reply(`❌ Kisi member ko @mention karo ya unke message pe reply karke *${prefix}welcome mention* likho.`);
+        return reply(`❌ Kisi member ko @mention karo ya unke message pe reply karke *${prefix}welcome* likho.`);
       }
-      const pNum  = String(targetJid).split('@')[0].split(':')[0];
-      const gs    = database.getGroupSettings(from);
-      const gName = groupMetadata?.subject || 'the group';
-      const text  = buildMessage(gs.welcomeMessage, pNum, gName);
-      return sock.sendMessage(from, { text, mentions: [targetJid] }, { quoted: msg });
+      const pNum = String(targetJid).split('@')[0].split(':')[0];
+      try {
+        await welcomeCard.sendWelcomeCard(sock, from, targetJid, groupMetadata, { name: pNum });
+      } catch (e) {
+        console.error('[welcome mention]', e.message);
+        return reply('❌ Welcome message bhejne mein masla hua, dobara try karo.');
+      }
+      return;
     }
 
+    const sub = subRaw;
     // ── baaki sab (status/on/off/set) ke liye status free hai, par on/off/set admin-only ──
     const senderIsPrivileged = !!(isOwner || isAdmin || perm.isPrivileged(sock, msg, extra));
 
@@ -63,13 +70,13 @@ module.exports = {
       return reply(
         `👋 *Welcome Message*\n\n` +
         `Status: ${gs.welcome ? '✅ ON' : '❌ OFF'}\n` +
-        `Message: ${gs.welcomeMessage ? gs.welcomeMessage : `_(default)_ ${DEFAULT_WELCOME}`}\n\n` +
+        `Message: ${gs.welcomeMessage ? gs.welcomeMessage : `_(default)_ stylish DP-card (${DEFAULT_WELCOME})`}\n\n` +
         `📌 *Commands:*\n` +
         `• *${prefix}welcome on* — chalu karo (admin/owner)\n` +
         `• *${prefix}welcome off* — band karo (admin/owner)\n` +
         `• *${prefix}welcome set <message>* — custom message (admin/owner)\n` +
         `   _placeholders: @user, @group_\n` +
-        `• *${prefix}welcome mention @user* — kisi member ko manually welcome karo (sab use kar sakte hain)`
+        `• *${prefix}welcome @user* (ya reply karke *${prefix}welcome*) — kisi member ko manually welcome karo (sab use kar sakte hain)`
       );
     }
 
@@ -77,7 +84,7 @@ module.exports = {
       if (!senderIsPrivileged) return reply('🔒 Yeh sirf *group admin* ya *bot owner* kar sakta hai.');
       database.updateGroupSettings(from, { welcome: sub === 'on' });
       return reply(sub === 'on'
-        ? '✅ Welcome message *ON* kar diya — naye members ko ab welcome milega.'
+        ? '✅ Welcome message *ON* kar diya — naye members ko ab DP-card ke saath welcome milega.'
         : '❌ Welcome message *OFF* kar diya.');
     }
 
@@ -88,13 +95,14 @@ module.exports = {
         return reply(
           `❓ Likho: *${prefix}welcome set <message>*\n\n` +
           `Placeholders: @user (naye member), @group (group ka naam)\n` +
-          `Example: *${prefix}welcome set Welcome @user to @group! Masti karo aur rules follow karo 🎉*`
+          `Example: *${prefix}welcome set Welcome @user to @group! Masti karo aur rules follow karo 🎉*\n\n` +
+          `_Khali chhod do (kabhi set na karo) to hamara stylish default DP-card chalega._`
         );
       }
       database.updateGroupSettings(from, { welcomeMessage: message });
-      return reply(`✅ Welcome message set ho gaya:\n\n${message}`);
+      return reply(`✅ Welcome message set ho gaya (DP-card ke saath yehi caption use hoga):\n\n${message}`);
     }
 
-    return reply(`❓ Likho: *${prefix}welcome on | off | status | set <message> | mention @user*`);
+    return reply(`❓ Likho: *${prefix}welcome on | off | status | set <message> | @user*`);
   },
 };
