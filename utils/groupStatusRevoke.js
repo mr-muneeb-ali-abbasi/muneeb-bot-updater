@@ -115,7 +115,9 @@ async function deleteGroupMessage(sock, groupJid, targetId, forms, opts = {}) {
     }
   }
 
-  // 2) normal delete — plain message / mention notice ke liye sahi raasta, status ke liye extra bima
+  // 2) normal delete — plain message / payment card / mention notice ke liye sahi raasta, status ke liye extra bima.
+  //    sendMessage({delete}) tab bhi resolve ho jata hai jab WhatsApp server key (participant) galat hone par revoke ignore kar de —
+  //    isliye pehle form par ruk jane ki jagah SAARE forms (LID + phone) ke saath bhejte hain (galat form ka revoke bekaar jata hai, nuksan nahi).
   for (const p of list) {
     try {
       const key = { remoteJid: groupJid, id: targetId, fromMe: false };
@@ -123,7 +125,6 @@ async function deleteGroupMessage(sock, groupJid, targetId, forms, opts = {}) {
       await sock.sendMessage(groupJid, { delete: key });
       plainOk = true;
       steps.push(`plain delete sent (${short(p)})`);
-      break;
     } catch (e) {
       lastErr = e;
       steps.push(`plain delete FAILED (${short(p)}): ${e.message}`);
