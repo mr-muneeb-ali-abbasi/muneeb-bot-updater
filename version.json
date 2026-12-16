@@ -1,5 +1,5 @@
 {
-  "version": "1.7.3",
-  "releaseDate": "2026-12-15",
-  "changelog": "FIX: .antiuserbot ab sirf ek hi command chalta hai har server par — purani duplicate case-wali file khud-ba-khud saaf ho jaati hai (.update/.reload ke baad)\nFIX: .antiuserbot aur .antilink ab payment-card type forged messages (doosre bots ka link-chhupane ka tareeqa) admin hone par bhi pakadte hain\nFIX: .antiuserbot ab bot ki alert-video fail hone par bhi bot ko remove karta hai (pehle video atak jaye to removal hi ruk jata tha)\nNAYA: .welcome @user (ya reply karke .welcome) — ab 'mention' word likhna zaroori nahi, aur DP-card ke saath aata hai (plain text nahi)\nNAYA: .antiforward command — group mein forwarded messages block (on/off/set warn|delete|kick/get/reset)\nFIX: .delete — LID-wale groups mein group-status/message delete fail hone ka masla theek kiya"
+  "version": "1.7.4",
+  "releaseDate": "2026-12-16",
+  "changelog": "FIX: .antilink — agar koi (fake/promoted) admin baar-baar wahi ya naya invite link bheje (jaise Community ke Announcements group mein dekha gaya), to ab pehli baar ke baad repeat links delete hote hain. Genuine admin ka EK baar link bhejna ab bhi normal trust hota hai."
 }
