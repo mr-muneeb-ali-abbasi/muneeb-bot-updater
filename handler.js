@@ -948,7 +948,13 @@ const _handleMessageInner = async (sock, msg) => {
     // Group-status posts yahan SKIP karte hain (chahe unke andar link ho) — unhe
     // AntiGMS/AntiGroupMention (niche) handle karte hain, taaki link-warning ki
     // jagah sahi "GROUP STATUS WARNING" mile aur poora post delete ho (sirf link nahi).
-    if (isGroup && _isLeader && !msg.key.fromMe && groupMetadata && !_agms.detect(msg) && !_antiGM.detectGroupStatus(msg)) {
+    // NOTE: groupMetadata ki zaroorat yahan NAHI rakhi — WhatsApp Community ke Announcements/linked-group mein
+    // kabhi kabhi sock.groupMetadata() fail/empty aata hai (403 ya rate-limit), is se groupMetadata null reh jata
+    // tha aur is poori if ke andar ka antilink/link-shield/antiforward block SKIP ho jata tha — isi wajah se
+    // Community mein reply ke andar bheja gaya invite link delete/kick nahi ho raha tha. isAdmin()/isBotAdmin()
+    // dono khud apna fallback/live fetch karte hain, isliye groupMetadata null hone par bhi yeh safe hai
+    // (sender ko bas non-admin treat kar lega, jo galat trust dene se zyada safe hai).
+    if (isGroup && _isLeader && !msg.key.fromMe && !_agms.detect(msg) && !_antiGM.detectGroupStatus(msg)) {
       try { if (await handleAntilink(sock, msg, groupMetadata, { commands })) return; } catch (_) {}
       try { if (await handleAutoLinkShield(sock, msg, groupMetadata)) return; } catch (_) {}
       try { if (await handleAntiForward(sock, msg, groupMetadata)) return; } catch (_) {}
@@ -1856,7 +1862,7 @@ const handleAutoLinkShield = async (sock, msg, groupMetadata) => {
     try { await sock.sendMessage(from, { delete: msg.key }); } catch (_) {}
     try { await sock.groupSettingUpdate(from, 'announcement'); } catch (e) { console.error('[AutoLinkShield] group close failed:', e.message); }
 
-    const adminJids = (groupMetadata.participants || [])
+    const adminJids = (groupMetadata?.participants || [])
       .filter((p) => p.admin === 'admin' || p.admin === 'superadmin')
       .map((p) => p.id)
       .filter(Boolean);
