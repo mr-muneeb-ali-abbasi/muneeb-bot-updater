@@ -90,7 +90,19 @@ module.exports = {
 
     if (sub === 'set') {
       if (!senderIsPrivileged) return reply('🔒 Yeh sirf *group admin* ya *bot owner* kar sakta hai.');
-      const message = args.slice(1).join(' ').trim();
+
+      // ── Raw text se nikalo, `args` se NAHI ──
+      // `args` upar handler.js mein `body.split(/\s+/)` se bana hai — koi bhi whitespace run
+      // (double-space, tab, special space) ek hi normal space mein collapse ho jata hai. Jo log
+      // apna "bhalu"/ASCII-art welcome text (jisme spacing hi uski shape banati hai, jaise
+      // "(\(\  (\(\ ") set karte hain, unka art args.join(' ') ke baad apni exact spacing kho deta
+      // hai aur tuta hua dikhta hai — JABKI confirm-reply mein wahi (ab-tak collapse ho chuka) text
+      // theek dikhta hai, isliye farak sirf actual welcome-send par hi nazar aata tha. Fix: original
+      // message ke raw text se seedha ".welcome set " ke baad wala hissa nikalo, bina re-split/join kiye.
+      const rawBody = String(msg.message?.conversation || msg.message?.extendedTextMessage?.text || '');
+      const rawMatch = rawBody.match(/^\s*\S+\s+\S+\s?([\s\S]*)$/);   // [prefix+cmdname] [set] <rest — exact>
+      const message = (rawMatch && rawMatch[1] ? rawMatch[1] : args.slice(1).join(' ')).trim();
+
       if (!message) {
         return reply(
           `❓ Likho: *${prefix}welcome set <message>*\n\n` +
