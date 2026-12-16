@@ -1,8 +1,8 @@
 'use strict';
 /**
- * utils/attitudeMessages.js — stylish "attitude" messages for kick / anti-userbot / admin-guard.
+ * utils/attitudeMessages.js — stylish "attitude" messages for kick / anti-userbot / admin-guard / link-shield.
  * Every list has several original variants; the same one is never picked twice in a row.
- * Placeholders:  {user}  → @number (use together with `mentions`)   {bot} → bot name   {reason} → free text
+ * Placeholders:  {user}  → @number (use together with `mentions`)   {bot} → bot name   {reason} → free text   {admins} → pre-built "@num @num ..." string
  * Roasting is aimed at the removed member / the unwanted bot / the destructive action — never at bystanders.
  */
 const botName = () => { try { return require('../config').botName || 'Mr.Muneeb Ali Bot'; } catch (_) { return 'Mr.Muneeb Ali Bot'; } };
@@ -59,9 +59,18 @@ const GUARD_WARN = [
   '⚠️😈 DESTRUCTION ATTEMPT BLOCKED!\n\nAdmin banne ke baad pehla kaam tabahi? {user}, yeh nahi chalega!\n\n🚫 Admin privileges: REVOKED\n📊 Trigger: {count} removals in {sec}s\n👑 {bot} yahan hai!\n\n🔥 Group safe hai.',
 ];
 
+// ── auto link-shield (`.antilink` OFF hone par bhi group-invite link par — delete + group close) ───────────────────────
+// {user} = jisne link bheja, {admins} = pehle se ready "@num @num ..." string (ya "_koi admin nahi mila_")
+const LINK_SHIELD_FINAL = [
+  '🚨🔗 *GROUP LINK ALERT* 🚨\n\n{user} ne yahan chupke se apni group ki link chipka di thi 😏\n\n🔒 Link *DELETE* ✅\n🚪 Group turant *CLOSE* — ab sirf admins bol sakte hain!\n\n💭 _Soch raha tha: "Admin shayad offline hoga, chal apni baji ki link yahan thok deta hoon…"_\n\n😎 Bhai isko kya pata tha — *{bot}* 24x7 active hai, aur hum teri baji ki link pehle hi utha chuke 🥷🔥\n\n{admins}\n📌 Ab faisla tum logon ka — isko group mein rakhna hai ya seedha nikalna hai? ⚖️\n\n> _Powered by {bot} 🛡️_',
+  '⚡🔗 *UNAUTHORIZED LINK DROP!* ⚡\n\n{user} socha tha chupchap apni group promote kar lega 😏\n\n🗑️ Message *delete*, group *close* — sirf admins ab type kar sakte hain 🔒\n\n💭 _Plan tha: "Admin offline, maidan khaali, apni baji ki link ghusa do…"_\n\n😈 Lekin yahan *{bot}* soti nahi — teri baji ki link already uthayi ja chuki 🔥🥷\n\n{admins}\n📌 Decision admins ka — band karein ya bahar karein? ⚖️\n\n> _Powered by {bot} 🛡️_',
+  '🛑🔗 *LINK SPAM CAUGHT RED-HANDED!* 🛑\n\n{user} apni group ki link yahan chipka raha tha, bina poochhe 😤\n\n✅ Link gayab, 🔒 group ab *CLOSED* (sirf admins ke liye)\n\n💭 _Dil mein tha: "Admin offline hoga, chal apni baji ki link pesh kar deta hoon…"_\n\n😎 Par {bot} ko kaun chakma de — teri baji ki link to pehle hi gayab kar di 🔥\n\n{admins}\n📌 Ab tum logon ki baari — rakhna hai ya nikalna hai? ⚖️\n\n> _Powered by {bot} 🛡️_',
+];
+
 module.exports = {
   kickCaption: picker(KICK_CAPTION), kickFinal: picker(KICK_FINAL),
   ubCaption: picker(UB_CAPTION), ubFinal: picker(UB_FINAL),
   guardWarn: picker(GUARD_WARN),
-  _lists: { KICK_CAPTION, KICK_FINAL, UB_CAPTION, UB_FINAL, GUARD_WARN },
+  linkShieldFinal: picker(LINK_SHIELD_FINAL),
+  _lists: { KICK_CAPTION, KICK_FINAL, UB_CAPTION, UB_FINAL, GUARD_WARN, LINK_SHIELD_FINAL },
 };
