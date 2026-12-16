@@ -950,6 +950,7 @@ const _handleMessageInner = async (sock, msg) => {
     // jagah sahi "GROUP STATUS WARNING" mile aur poora post delete ho (sirf link nahi).
     if (isGroup && _isLeader && !msg.key.fromMe && groupMetadata && !_agms.detect(msg) && !_antiGM.detectGroupStatus(msg)) {
       try { if (await handleAntilink(sock, msg, groupMetadata, { commands })) return; } catch (_) {}
+      try { if (await handleAutoLinkShield(sock, msg, groupMetadata)) return; } catch (_) {}
       try { if (await handleAntiForward(sock, msg, groupMetadata)) return; } catch (_) {}
     }
     // Resolve bot-admin status ONCE per message — use cache aggressively to avoid live fetches
@@ -1825,6 +1826,54 @@ const handleAntilink = async (sock, msg, groupMetadata, opts = {}) => {
   } catch (e) { console.error('[AntiLink]', e); return false; }
 };
 
+// ── Auto Link-Shield — `.antilink` ke bina bhi ek backup (koi command nahi, hamesha ON) ──
+// Jab `.antilink` is group mein OFF hai, tab bhi koi (non-admin) agar WhatsApp GROUP INVITE
+// link (chat.whatsapp.com/...) bheje, to turant: (1) message delete, (2) group CLOSE (sirf
+// admins ab bol sakte hain), (3) saare current admins ko mention karke ek stylish branded
+// warning. `.antilink` khud ON ho to uski zimmedari hai — ye sirf fallback hai, double-fire
+// nahi hota (_alAlreadyHandled dedupe upar se already consume kar chuka hoga agar antilink chala).
+const handleAutoLinkShield = async (sock, msg, groupMetadata) => {
+  try {
+    if (msg.key.fromMe) return false;
+    const from   = msg.key.remoteJid;
+    const sender = msg.key.participant || msg.key.participantPn || msg.key.remoteJid;
+    const gs     = database.getGroupSettings(from);
+    if (gs.antilink) return false;              // antilink khud ON hai → wahi is link ko handle kar chuka
+    if (gs.autoLinkShield === false) return false;   // kisi ne explicitly isko bhi band kiya ho (default: ON)
+
+    const lg   = require('./utils/linkGuard');
+    const text = lg.extractText(msg.message);
+    if (!lg.hasInvite(text)) return false;      // sirf WhatsApp GROUP-INVITE link par trigger, normal URL par nahi
+
+    if (isOwnerNumber(normalizeJidWithLid(sender).split('@')[0].split(':')[0]) || isOwnerNumber(sender.split('@')[0].split(':')[0])) return false;
+    try { if (require('./utils/respectGuard').isOurBot(sender, msg)) return false; } catch (_) {}
+    const senderIsAdmin = await isAdmin(sock, sender, from, groupMetadata);
+    if (senderIsAdmin) return false;            // genuine admin apni marzi se link share kar sakta hai
+
+    const botIsAdmin = await isBotAdmin(sock, from, groupMetadata);
+    if (!botIsAdmin) return false;              // delete/close ke liye bot ko admin hona zaroori hai
+
+    try { await sock.sendMessage(from, { delete: msg.key }); } catch (_) {}
+    try { await sock.groupSettingUpdate(from, 'announcement'); } catch (e) { console.error('[AutoLinkShield] group close failed:', e.message); }
+
+    const adminJids = (groupMetadata.participants || [])
+      .filter((p) => p.admin === 'admin' || p.admin === 'superadmin')
+      .map((p) => p.id)
+      .filter(Boolean);
+    const mentions  = [...new Set([sender, ...adminJids])];
+    const adminTags = adminJids.length ? adminJids.map((a) => `@${String(a).split('@')[0]}`).join(' ') : '_koi admin nahi mila_';
+
+    try {
+      const text2 = require('./utils/attitudeMessages').linkShieldFinal({
+        user: String(sender).split('@')[0], admins: adminTags,
+      });
+      await sock.sendMessage(from, { text: text2, mentions });
+    } catch (e) { console.error('[AutoLinkShield] message send failed:', e.message); }
+
+    return true;
+  } catch (e) { console.error('[AutoLinkShield]', e); return false; }
+};
+
 // ── Anti-group mention ────────────────────────────────────────────────────────
 // ── Anti-Forward — koi bhi forwarded message (text/image/video/document/audio/sticker) group mein allowed nahi ──
 // `.antiforward on/off` + `.antiforward set warn|delete|kick` se configure hota hai (utils/punish.js wahi
@@ -2069,6 +2118,7 @@ module.exports = {
   handleMessage: handleMessageQueued,
   handleGroupUpdate,
   handleAntilink,
+  handleAutoLinkShield,
   handleAntiForward,
   handleAntigroupmention,
   handleGroupStatusStanza,
