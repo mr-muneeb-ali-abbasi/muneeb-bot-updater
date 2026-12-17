@@ -28,8 +28,15 @@ const ALERT_VIDEO = path.join(__dirname, '..', 'data', 'antiuserbot-alert.mp4');
 const attitude = require('./attitudeMessages');
 const mediaFetch = require('./mediaFetch');
 const _cfg = (() => { try { return require('../config'); } catch (_) { return {}; } })();
-// local file data/antiuserbot-alert.mp4 first; else downloaded once from this URL (own repo) and saved there
-const UB_VIDEO_URL = _cfg.antiUserbotVideoUrl || _cfg.kickVideoUrl || 'https://github.com/mrmuneebali907-byte/Muneeb-Bot-videos-/raw/refs/heads/main/VID-20260611-WA0103.mp4';
+// local file data/antiuserbot-alert.mp4 first; else downloaded once from config.antiUserbotVideoUrl and saved there.
+// NOTE: pehle yahan `|| _cfg.kickVideoUrl` fallback tha — matlab agar config.js mein antiUserbotVideoUrl
+// set nahi kiya gaya to yeh `.kick` wali EXACT SAME video use karta tha, jiski wajah se `.kick` aur
+// `.antiuserbot` dono ek hi video dikhate the (user ko "video mix-up" jaisa laga). Ab decouple kar diya
+// hai: agar antiUserbotVideoUrl set nahi hai to video bilkul nahi bhejega — best-effort hai, removal
+// iske bina bhi 100% chalta hai (neeche dekho, `videoOk` fail hone par bhi bot remove hota hai). Apna
+// khud ka alag clip chahiye to apne config.js (sirf tumhare server par hota hai, GitHub repo mein nahi)
+// mein antiUserbotVideoUrl: '<video-url>' set karo.
+const UB_VIDEO_URL = _cfg.antiUserbotVideoUrl || null;
 const _deps = { getVideo: () => mediaFetch.getBuffer({ key: 'antiuserbot', url: UB_VIDEO_URL, localPath: ALERT_VIDEO }) };   // overridable in tests
 const _lastPause = new Map();   // bot number → ts of the last "removal paused" notice (no spam)
 
