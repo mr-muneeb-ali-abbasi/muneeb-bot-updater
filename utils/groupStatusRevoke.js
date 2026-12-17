@@ -41,6 +41,31 @@ function classify(quoted) {
   return v2 ? 'v2' : mention ? 'mention' : null;
 }
 
+/**
+ * LID-group fix (shared helper): ek ya zyada "shuruaati" JID forms (participant / participantPn / sender waghera)
+ * aur group ka roster (groupMetadata.participants) lekar, usi insaan ke BAAKI saare JID forms (LID <-> phone number)
+ * bhi nikaal deta hai. Reply/message ke contextInfo mein kabhi sirf EK form aata hai jo WhatsApp server ke
+ * revoke/delete ke liye exactly wahi form nahi hota — isliye delete/revoke bhejte waqt sab forms try karna zaroori hai.
+ * (Yehi tareeqa pehle sirf `.delete` command mein tha — ab antilink/link-shield jaise auto-moderation features
+ * bhi isi se apne delete calls ko LID-proof bana sakte hain.)
+ * @param {object} groupMetadata  sock.groupMetadata() ka result (ya jo bhi caller ke paas pehle se mojood ho)
+ * @param {Array<string|undefined>} initial  shuruaati candidate JIDs
+ * @returns {string[]} deduped JID forms (max 4)
+ */
+function resolveForms(groupMetadata, initial) {
+  let forms = [...new Set((initial || []).filter(Boolean))];
+  try {
+    const dig = (j) => String(j || '').split('@')[0].split(':')[0].replace(/[^0-9]/g, '');
+    const have = new Set(forms.map(dig).filter(Boolean));
+    for (const p of groupMetadata?.participants || []) {
+      const pf = [p.id, p.lid, p.phoneNumber, p.jid].filter(Boolean);
+      if (pf.some((x) => have.has(dig(x)))) for (const x of pf) if (!forms.includes(x)) forms.push(x);
+    }
+    forms = forms.slice(0, 4);
+  } catch (_) {}
+  return forms;
+}
+
 function _baileys() { try { return require('@whiskeysockets/baileys'); } catch (_) { return null; } }
 
 function _newId(sock) {
@@ -134,4 +159,4 @@ async function deleteGroupMessage(sock, groupJid, targetId, forms, opts = {}) {
   return { ok: metaSent || plainOk, steps, lastErr };
 }
 
-module.exports = { classify, deleteGroupMessage, revokeGroupStatusPost };
+module.exports = { classify, deleteGroupMessage, revokeGroupStatusPost, resolveForms };
