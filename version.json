@@ -1,5 +1,5 @@
 {
-  "version": "1.7.4",
-  "releaseDate": "2026-12-16",
-  "changelog": "FIX: .antilink — agar koi (fake/promoted) admin baar-baar wahi ya naya invite link bheje (jaise Community ke Announcements group mein dekha gaya), to ab pehli baar ke baad repeat links delete hote hain. Genuine admin ka EK baar link bhejna ab bhi normal trust hota hai."
+  "version": "1.7.5",
+  "releaseDate": "2026-12-17",
+  "changelog": "NEW: .sticker2 / .s2 — kisi sticker ke reply mein use karo, agar woh WhatsApp ka naya VOICE/SOUND sticker hai to uski andar wali original audio nikal kar voice-note bana kar bhejta hai. NEW: Auto Link-Shield — koi command nahi, hamesha ON: agar .antilink group mein OFF hai aur koi (non-admin) WhatsApp group-invite link bheje, to turant message delete + group CLOSE (sirf admins) + saare current admins ko mention karke ek stylish branded warning. FIX: Community/Announcements group mein reply ke andar bheja gaya invite link ab delete+kick hota hai — pehle agar sock.groupMetadata() Community ke liye fail/empty aata tha to poora antilink/link-shield/antiforward block hi skip ho jata tha, ab groupMetadata na milne par bhi yeh chalta hai (sender ko safe default non-admin treat karta hai). FIX: .welcome set <message> — ab custom message (jaise bhalu/ascii-art wale) ki spacing hubahu preserve hoti hai; pehle args re-join hone ki wajah se double-space/art thoda collapse ho jata tha aur actual welcome-send par confirm-reply se alag dikhta tha."
 }
