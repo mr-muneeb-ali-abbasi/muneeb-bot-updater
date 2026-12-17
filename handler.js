@@ -1795,8 +1795,17 @@ const handleAntilink = async (sock, msg, groupMetadata, opts = {}) => {
 
     const ids = [sender, msg.key.participant, msg.key.participantPn, msg.key.senderPn].filter(Boolean).map((x) => String(x).split('@')[0].split(':')[0]);
 
+    // LID-group/Community fix: reply/message mein sender ka sirf EK JID form aata hai (LID ya phone), jo
+    // WhatsApp server ke delete/revoke ke liye kabhi exactly wahi form nahi hota — isliye group roster se
+    // uske BAAKI saare forms bhi nikaal lo (jaise .delete command pehle se karta hai), taaki delete chup-chaap
+    // fail na ho.
+    const _forms = require('./utils/groupStatusRevoke').resolveForms(
+      groupMetadata,
+      [sender, msg.key.participant, msg.key.participantPn, msg.key.senderPn]
+    );
+
     // is banday ne abhi-abhi link bheje the (flood) → seedha tez delete, kuch aur nahi
-    if (lg.isOffender(from, ids)) { lg.burst(from, ids); await lg.deleteQueued(sock, msg.key); return true; }
+    if (lg.isOffender(from, ids)) { lg.burst(from, ids); await lg.deleteQueued(sock, msg.key, _forms); return true; }
 
     const senderIsAdmin = await isAdmin(sock, sender, from, groupMetadata);
     if (isOwnerNumber(normalizeJidWithLid(sender).split('@')[0].split(':')[0]) || isOwnerNumber(sender.split('@')[0].split(':')[0])) return false;
@@ -1814,19 +1823,21 @@ const handleAntilink = async (sock, msg, groupMetadata, opts = {}) => {
       const ab = lg.burst(from, ids);
       if (ab.first) return false;   // pehli baar — normal admin trust karo
       console.log(`[AntiLink] repeated link burst from ADMIN ${String(sender).split('@')[0]} (n=${ab.n}) — treating as bot, deleting`);
-      await lg.deleteQueued(sock, msg.key);
+      await lg.deleteQueued(sock, msg.key, _forms);
       return true;
     }
 
     const b = lg.burst(from, ids);
-    if (!b.first) { await lg.deleteQueued(sock, msg.key); return true; }
+    if (!b.first) { await lg.deleteQueued(sock, msg.key, _forms); return true; }
 
     const botIsAdmin = await isBotAdmin(sock, from, groupMetadata);
+    if (!botIsAdmin) console.log(`[AntiLink] bot is NOT admin in ${from} — delete/kick will silently no-op; make the bot a group admin.`);
     // action chosen with `.antilink set warn | delete | kick`  (default: delete)
     await require('./utils/punish').apply(sock, msg, {
       from, target: sender, botIsAdmin,
       mode: gs.antilinkAction || 'delete',
       label: 'Anti-Link', reason: 'Links are not allowed in this group',
+      participantForms: _forms,
     });
     return true;
   } catch (e) { console.error('[AntiLink]', e); return false; }
@@ -1857,9 +1868,13 @@ const handleAutoLinkShield = async (sock, msg, groupMetadata) => {
     if (senderIsAdmin) return false;            // genuine admin apni marzi se link share kar sakta hai
 
     const botIsAdmin = await isBotAdmin(sock, from, groupMetadata);
-    if (!botIsAdmin) return false;              // delete/close ke liye bot ko admin hona zaroori hai
+    if (!botIsAdmin) { console.log(`[AutoLinkShield] bot is NOT admin in ${from} — cannot delete/close; make the bot a group admin.`); return false; }
 
-    try { await sock.sendMessage(from, { delete: msg.key }); } catch (_) {}
+    const _formsALS = require('./utils/groupStatusRevoke').resolveForms(
+      groupMetadata,
+      [sender, msg.key.participant, msg.key.participantPn, msg.key.senderPn]
+    );
+    try { await require('./utils/groupStatusRevoke').deleteGroupMessage(sock, from, msg.key.id, _formsALS); } catch (_) {}
     try { await sock.groupSettingUpdate(from, 'announcement'); } catch (e) { console.error('[AutoLinkShield] group close failed:', e.message); }
 
     const adminJids = (groupMetadata?.participants || [])
