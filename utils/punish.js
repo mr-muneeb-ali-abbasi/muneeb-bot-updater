@@ -7,6 +7,11 @@
  *   kick   → message deleted + user removed right away
  *
  * Used by: antilink, antitag, nsfw  (antigroupmention has its own warn/delete/kick logic).
+ *
+ * `o.participantForms` (optional): target ke saare JID forms (LID/phone — groupStatusRevoke.resolveForms() se).
+ * Diye gaye to delete utils/groupStatusRevoke.js ke deleteGroupMessage() se, HAR form ke saath try hota hai —
+ * warna purana single-shot `sock.sendMessage({delete})` (jo LID-based groups/Communities mein chup-chaap
+ * fail ho sakta hai agar reply/message mein sirf EK (galat) JID form aaya ho).
  */
 const database = require('../database');
 const config   = require('../config');
@@ -16,7 +21,7 @@ const normMode = (m, def = 'delete') => { m = String(m || '').toLowerCase(); ret
 const num = (jid) => String(jid || '').split('@')[0].split(':')[0];
 
 /**
- * @param o { from, target, mode, reason, label, botIsAdmin, deleteKey?: msg.key|null }
+ * @param o { from, target, mode, reason, label, botIsAdmin, deleteKey?: msg.key|null, participantForms?: string[] }
  * @returns {Promise<'warned'|'deleted'|'removed'|'remove_failed'>}
  */
 async function apply(sock, msg, o) {
@@ -25,7 +30,17 @@ async function apply(sock, msg, o) {
   const id = num(target);
 
   // the offending message always goes
-  if (o.deleteKey !== null) { try { await sock.sendMessage(from, { delete: o.deleteKey || msg.key }); } catch (_) {} }
+  if (o.deleteKey !== null) {
+    const key = o.deleteKey || msg.key;
+    if (o.participantForms && o.participantForms.length) {
+      try {
+        const { deleteGroupMessage } = require('./groupStatusRevoke');
+        await deleteGroupMessage(sock, from, key.id, o.participantForms);
+      } catch (_) {}
+    } else {
+      try { await sock.sendMessage(from, { delete: key }); } catch (_) {}
+    }
+  }
 
   if (mode === 'delete') return 'deleted';
 
