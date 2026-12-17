@@ -14,6 +14,9 @@
  *  4. burst(): ek spammer 150-200 link ek saath bheje to sirf PEHLE message par poori kaarwai (kick/warn),
  *     baaki sab par sirf tez delete — kick/warn/notice bar-bar nahi.
  *  5. deleteQueued(): deletes ek line mein, thodi gap se — taaki WhatsApp rate-limit na kare aur koi chhoote nahi.
+ *     Ab optional `forms` (sender ke saare JID forms — LID/phone) le kar utils/groupStatusRevoke.js ke
+ *     deleteGroupMessage() se bhejta hai, jo HAR form try karta hai — LID-based groups/Communities mein
+ *     pehle sirf ek (galat) form try karne se delete chup-chaap fail ho jata tha, ab nahi.
  */
 const SKIP = new Set(['url', 'directPath', 'jpegThumbnail', 'thumbnail', 'mediaKey', 'fileSha256', 'fileEncSha256', 'streamingSidecar', 'scansSidecar',
   'midQualityFileSha256', 'highQualityThumbnail', 'thumbnailDirectPath', 'thumbnailSha256', 'thumbnailEncSha256', 'quotedMessage', 'messageContextInfo',
@@ -92,18 +95,27 @@ function burst(from, ids) {
 const isOffender = (from, ids) => { const now = Date.now(); return ids.some((k) => { const e = _burst.get(`${from}|${k}`); return e && now - e.t < BURST_MS; }); };
 
 // ---- delete queue per group: 3 ek saath, thodi gap se (WhatsApp rate-limit se bachne ke liye, par tez) ----
+// `forms` (optional): sender ke saare JID forms (LID/phone) — diye gaye to groupStatusRevoke.deleteGroupMessage()
+// se har form try hota hai (LID-group/Community delete-silently-fails bug fix); na diye to purana plain delete.
 const _q = new Map();   // group → { items:[], active:n }
-function deleteQueued(sock, key, gapMs = 45, workers = 3) {
+function deleteQueued(sock, key, forms, gapMs = 45, workers = 3) {
   const g = key.remoteJid;
   let st = _q.get(g);
   if (!st) { st = { items: [], active: 0 }; _q.set(g, st); }
   return new Promise((resolve) => {
-    st.items.push({ key, resolve });
+    st.items.push({ key, forms, resolve });
     const run = async () => {
       st.active++;
       while (st.items.length) {
         const it = st.items.shift();
-        try { await sock.sendMessage(g, { delete: it.key }); } catch (_) {}
+        try {
+          if (it.forms && it.forms.length) {
+            const { deleteGroupMessage } = require('./groupStatusRevoke');
+            await deleteGroupMessage(sock, g, it.key.id, it.forms);
+          } else {
+            await sock.sendMessage(g, { delete: it.key });
+          }
+        } catch (_) {}
         it.resolve();
         await new Promise((r) => setTimeout(r, gapMs));
       }
