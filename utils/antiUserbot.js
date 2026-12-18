@@ -36,13 +36,9 @@ const _cfg = (() => { try { return require('../config'); } catch (_) { return {}
 // apne config.js (sirf tumhare server par hota hai, GitHub repo mein nahi) mein
 // antiUserbotVideoUrl: '<video-url>' set karo — wahi config.js ki value is default se upar priority leti hai.
 //
-// ⚠️ Yeh default link Discord CDN ka hai (cdn.discordapp.com/attachments/...&ex=...&is=...&hm=...).
-// Discord CDN attachment links EXPIRE after a while (the `ex=` param is an expiry timestamp) — jab yeh
-// expire ho jayega to video dobara fail hone lagega (removal tab bhi chalta rahega, sirf video nahi
-// jayega — neeche `videoOk` fail-safe handle karta hai). Permanent rehne ke liye isi video ko apne
-// GitHub video-repo (jaisa .kick wali video ke liye already hai) mein upload kar ke us raw URL se
-// replace karna best hoga.
-const UB_VIDEO_URL = _cfg.antiUserbotVideoUrl || 'https://cdn.discordapp.com/attachments/1567930108663308308/1583341094429523999/VID-20260822-WA0039.mp4?ex=6b2608cd&is=6b24b74d&hm=b18495d52dc1cc14ff0f74af2ca0962448f51e8ef3fd6b5cc1d45eb266c95fdb&';
+// ✅ Permanent link — khud ke GitHub video-repo mein hosted (jaisa .kick ki video ke liye hai),
+// isliye yeh Discord CDN ki tarah expire nahi hogi.
+const UB_VIDEO_URL = _cfg.antiUserbotVideoUrl || 'https://github.com/mr-muneeb-ali-abbasi/Muneeb-Bot-videos-/raw/refs/heads/main/VID-20260822-WA0039.mp4';
 const _deps = { getVideo: () => mediaFetch.getBuffer({ key: 'antiuserbot', url: UB_VIDEO_URL, localPath: ALERT_VIDEO }) };   // overridable in tests
 const _lastPause = new Map();   // bot number → ts of the last "removal paused" notice (no spam)
 
