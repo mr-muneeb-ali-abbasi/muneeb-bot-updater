@@ -1,6 +1,6 @@
 {
   "name": "whatsapp-md-bot",
-  "version": "1.7.6",
+  "version": "1.7.7",
   "description": "WhatsApp MD-Style Multi-Command Bot with Baileys",
   "main": "index.js",
   "type": "commonjs",
