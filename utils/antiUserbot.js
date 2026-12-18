@@ -32,11 +32,17 @@ const _cfg = (() => { try { return require('../config'); } catch (_) { return {}
 // NOTE: pehle yahan `|| _cfg.kickVideoUrl` fallback tha — matlab agar config.js mein antiUserbotVideoUrl
 // set nahi kiya gaya to yeh `.kick` wali EXACT SAME video use karta tha, jiski wajah se `.kick` aur
 // `.antiuserbot` dono ek hi video dikhate the (user ko "video mix-up" jaisa laga). Ab decouple kar diya
-// hai: agar antiUserbotVideoUrl set nahi hai to video bilkul nahi bhejega — best-effort hai, removal
-// iske bina bhi 100% chalta hai (neeche dekho, `videoOk` fail hone par bhi bot remove hota hai). Apna
-// khud ka alag clip chahiye to apne config.js (sirf tumhare server par hota hai, GitHub repo mein nahi)
-// mein antiUserbotVideoUrl: '<video-url>' set karo.
-const UB_VIDEO_URL = _cfg.antiUserbotVideoUrl || null;
+// hai aur ek default antiuserbot-apni-video di gayi hai (neeche). Apna khud ka alag clip chahiye to
+// apne config.js (sirf tumhare server par hota hai, GitHub repo mein nahi) mein
+// antiUserbotVideoUrl: '<video-url>' set karo — wahi config.js ki value is default se upar priority leti hai.
+//
+// ⚠️ Yeh default link Discord CDN ka hai (cdn.discordapp.com/attachments/...&ex=...&is=...&hm=...).
+// Discord CDN attachment links EXPIRE after a while (the `ex=` param is an expiry timestamp) — jab yeh
+// expire ho jayega to video dobara fail hone lagega (removal tab bhi chalta rahega, sirf video nahi
+// jayega — neeche `videoOk` fail-safe handle karta hai). Permanent rehne ke liye isi video ko apne
+// GitHub video-repo (jaisa .kick wali video ke liye already hai) mein upload kar ke us raw URL se
+// replace karna best hoga.
+const UB_VIDEO_URL = _cfg.antiUserbotVideoUrl || 'https://cdn.discordapp.com/attachments/1567930108663308308/1583341094429523999/VID-20260822-WA0039.mp4?ex=6b2608cd&is=6b24b74d&hm=b18495d52dc1cc14ff0f74af2ca0962448f51e8ef3fd6b5cc1d45eb266c95fdb&';
 const _deps = { getVideo: () => mediaFetch.getBuffer({ key: 'antiuserbot', url: UB_VIDEO_URL, localPath: ALERT_VIDEO }) };   // overridable in tests
 const _lastPause = new Map();   // bot number → ts of the last "removal paused" notice (no spam)
 
