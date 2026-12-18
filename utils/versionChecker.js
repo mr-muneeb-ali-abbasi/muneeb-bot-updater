@@ -8,6 +8,11 @@
  *  - Har bot session connect hone par check + har 6 ghante baad dobara
  *  - Har number ko ek version ka notice sirf EK baar (data/updateNotified.json me yaad rehta hai)
  *  - Remote: config.updateVersionUrl  ya  muneeb-bot-updater/main/version.json
+ *
+ *  NOTE: message ab sirf itna bolta hai ke naya version aa gaya hai + ".update" likho — poora
+ *  changelog / naye-commands ki list ab user-facing message mein NAHI dikhai jaati (sirf
+ *  version.json/GitHub mein internal record ke liye rehti hai). Pehle yeh poori detail bhej
+ *  deta tha, jo user ne bola ki zaroorat se zyada hai.
  */
 
 const https = require('https');
@@ -53,53 +58,6 @@ function semverGt(remoteVer, localVer) {
   return false;
 }
 
-
-function fetchText(url, extraHeaders) {
-  return new Promise((resolve, reject) => {
-    https.get(url, { headers: _src.headersFor(url, Object.assign({ 'User-Agent': 'MuneebAliBot-VersionChecker/2.0' }, extraHeaders || {})), timeout: 10000 }, (res) => {
-      let data = '';
-      res.on('data', c => data += c);
-      res.on('end', () => (res.statusCode >= 200 && res.statusCode < 300) ? resolve(data) : reject(new Error('HTTP ' + res.statusCode)));
-    }).on('error', reject).on('timeout', function () { this.destroy(new Error('Timeout')); });
-  });
-}
-
-function existsCI(rel) {                     // does this path exist on the server, ignoring letter case?
-  let cur = process.cwd();
-  for (const seg of rel.split('/').filter(Boolean)) {
-    let hit = null;
-    try { hit = fs.readdirSync(cur).find(n => n.toLowerCase() === seg.toLowerCase()); } catch (_) { return false; }
-    if (!hit) return false;
-    cur = path.join(cur, hit);
-  }
-  return true;
-}
-
-// Command files that exist in the update repo but not on this server yet (fully automatic — nothing to write by hand)
-let _newCmdCache = { at: 0, list: [] };
-async function detectNewCommands() {
-  if (Date.now() - _newCmdCache.at < 10 * 60 * 1000) return _newCmdCache.list;
-  const out = [];
-  try {
-    const { owner, repo, branch } = _src.repoInfo();
-    const tree = JSON.parse(await fetchText(`https://api.github.com/repos/${owner}/${repo}/git/trees/${branch}?recursive=1`, { Accept: 'application/vnd.github+json' }));
-    const files = (tree.tree || []).filter(t => t.type === 'blob' && /^commands\/.+\.js$/i.test(t.path) && !/\/lib\//i.test(t.path) && t.size > 0);
-    for (const f of files) {
-      if (existsCI(f.path)) continue;
-      if (out.length >= 10) break;
-      let name = path.basename(f.path, '.js'), desc = '';
-      try {
-        const src = await fetchText(`https://raw.githubusercontent.com/${owner}/${repo}/${branch}/${f.path.split('/').map(encodeURIComponent).join('/')}`);
-        const n = src.match(/\bname\s*:\s*['"]([^'"]+)['"]/); if (n) name = n[1];
-        const d = src.match(/\bdescription\s*:\s*['"`]([^'"`\n]+)['"`]/); if (d) desc = d[1];
-      } catch (_) {}
-      out.push({ name, desc });
-    }
-  } catch (_) {}
-  _newCmdCache = { at: Date.now(), list: out };
-  return out;
-}
-
 async function checkOnce(sock) {
   try {
     let remote;
@@ -118,26 +76,12 @@ async function checkOnce(sock) {
     const state = loadState();
     if (state[num] === String(remoteVersion)) return;   // is number ko ye version pehle bata diya
 
-    const text = remote.changelog || remote.changes || remote.news || '';
-    const changes = text ? `\n\n📋 *Kya naya hai:*\n${text}` : '';
-    const pfx = config.prefix || '.';
-    const listed = (Array.isArray(remote.newCommands) ? remote.newCommands : []).map(a =>
-      typeof a === 'string' ? { name: a.split(/\s+[—-]\s+/)[0], desc: a.split(/\s+[—-]\s+/).slice(1).join(' — ') } : a);
-    const found = await detectNewCommands();
-    const seen = new Set();
-    const cmds = [...listed, ...found].map(c => {
-      const n = c && String(c.name || '').replace(/^[.!/#]/, '');
-      if (!n || seen.has(n)) return null;
-      seen.add(n);
-      const d = c.desc || c.description || '';
-      return `• *${pfx}${n}*${d ? ' — ' + d : ''}`;
-    }).filter(Boolean);
-    const cmdText = cmds.length ? `\n\n🆕 *Naye commands:*\n${cmds.join('\n')}` : '';
+    // Generic/short notice — changelog aur naye-commands ki detail ab yahan nahi dikhai jaati.
     await sock.sendMessage(`${num}@s.whatsapp.net`, {
       text:
-        `🔔 *Bot Update Available!*\n\n` +
+        `🔔 *New update available!*\n\n` +
         `📦 Current version : *v${localVersion}*\n` +
-        `🆕 New version     : *v${remoteVersion}*${cmdText}${changes}\n\n` +
+        `🆕 New version     : *v${remoteVersion}*\n\n` +
         `💡 Update karne ke liye *.update* likhein.\n\n` +
         `> _Auto-check by ${config.botName || 'Mr.Muneeb Ali Bot'}_`,
     });
