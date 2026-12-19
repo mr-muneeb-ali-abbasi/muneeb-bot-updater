@@ -1,5 +1,5 @@
 {
-  "version": "1.7.8",
+  "version": "1.7.9",
   "releaseDate": "2026-12-19",
-  "changelog": "FIX: utils/mediaFetch.js — video/media caching sirf localPath se hoti thi, url se nahi; isliye jab bhi kisi command (jaise .antiuserbot) ki video-URL code mein badli jaati, server par pehle se bani purani cached file wahi purani video dobara deti rehti thi — naya URL kabhi download hi nahi hota tha. Yahi wajah thi ke .antiuserbot ki video har baar .kick wali hi dikhti rahi, naya link dene ke baad bhi. Ab ek chhota marker file rakha jaata hai jo yaad rakhta hai konsa URL use hua tha; URL badalne par cache khud revalidate ho jaata hai. Pichla (1.7.7): naye commands (.sticker, .attp, .tts, .pies) add; .video/.ytvideo ka missing-file bug fix; antiuserbot ki video permanent link par shift."
+  "changelog": "FIX: Anti-Link/Link-Shield ab group mein hi bata dega agar link detect hui par bot us group/Community-sub-group mein admin nahi hai — pehle yeh sirf server console mein likha jaata tha jo owner kabhi dekhta nahi tha, isliye antilink 'kaam nahi karne' ki asli wajah (bot admin na hona) kabhi saamne nahi aati thi. Pichla (1.7.8): .antiuserbot/.kick video mix-up ka asli bug (utils/mediaFetch.js cache url se revalidate nahi hota tha) fix."
 }
