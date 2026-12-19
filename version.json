@@ -1,5 +1,5 @@
 {
   "version": "1.7.9",
   "releaseDate": "2026-12-19",
-  "changelog": "FIX: Anti-Link/Link-Shield ab group mein hi bata dega agar link detect hui par bot us group/Community-sub-group mein admin nahi hai — pehle yeh sirf server console mein likha jaata tha jo owner kabhi dekhta nahi tha, isliye antilink 'kaam nahi karne' ki asli wajah (bot admin na hona) kabhi saamne nahi aati thi. Pichla (1.7.8): .antiuserbot/.kick video mix-up ka asli bug (utils/mediaFetch.js cache url se revalidate nahi hota tha) fix."
+  "changelog": "FIX: Anti-Link/Link-Shield ab group mein hi bata dega agar link detect hui par bot us group/Community-sub-group mein admin nahi hai — pehle yeh sirf server console mein likha jaata tha jo owner kabhi dekhta nahi tha. FIX: .checkupdate/.vcheck ab sirf 'update available hai ya nahi' bolega, poora changelog detail nahi dikhayega. Pichla (1.7.8): .antiuserbot/.kick video mix-up ka asli bug (utils/mediaFetch.js cache url se revalidate nahi hota tha) fix."
 }
