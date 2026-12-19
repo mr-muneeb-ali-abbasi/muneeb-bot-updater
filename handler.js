@@ -1769,6 +1769,24 @@ function _alAlreadyHandled(msg) {
   } catch (_) { return false; }
 }
 
+// Link detect hui par delete/kick/close kuch bhi NAHI hua kyunki bot us group mein admin nahi hai —
+// pehle yeh sirf console.log hota tha (jo owner ne kabhi dekha hi nahi, isliye "fix" karte rehte the par
+// asli wajah — bot admin na hona — sabke saamne aa hi nahi rahi thi). Ab group mein hi ek baar (10 min
+// cooldown per group) saaf Hinglish notice chala jaata hai, taaki yeh turant pata chale ki code ka masla
+// nahi, bas bot ko admin banana baaki hai.
+const _notAdminNoticeAt = new Map();   // groupId → last-sent ts
+function _notAdminNotice(sock, from, label) {
+  try {
+    const now = Date.now();
+    const last = _notAdminNoticeAt.get(from) || 0;
+    if (now - last < 10 * 60_000) return;   // spam na ho
+    _notAdminNoticeAt.set(from, now);
+    sock.sendMessage(from, {
+      text: `⚠️ *${label}*: ek link detect hui, lekin main is group/community mein *admin nahi* hoon — isliye delete/remove/close nahi kar saka.\n\n👉 Mujhe *group admin* banao, uske baad yeh khud-ba-khud kaam karega.\n\n_(Agar yeh ek WhatsApp Community hai, to dhyaan rahe: main Community ke us specific sub-group — jaise "Announcements" — mein bhi alag se admin hona chahiye, sirf main Community mein admin hona kaafi nahi.)_`,
+    }).catch(() => {});
+  } catch (_) {}
+}
+
 const handleAntilink = async (sock, msg, groupMetadata, opts = {}) => {
   try {
     if (_alAlreadyHandled(msg)) return false;   // ek WhatsApp message par ek hi baar — chahe kitne bhi bots group mein ho
@@ -1831,7 +1849,10 @@ const handleAntilink = async (sock, msg, groupMetadata, opts = {}) => {
     if (!b.first) { await lg.deleteQueued(sock, msg.key, _forms); return true; }
 
     const botIsAdmin = await isBotAdmin(sock, from, groupMetadata);
-    if (!botIsAdmin) console.log(`[AntiLink] bot is NOT admin in ${from} — delete/kick will silently no-op; make the bot a group admin.`);
+    if (!botIsAdmin) {
+      console.log(`[AntiLink] bot is NOT admin in ${from} — delete/kick will silently no-op; make the bot a group admin.`);
+      _notAdminNotice(sock, from, 'Anti-Link');
+    }
     // action chosen with `.antilink set warn | delete | kick`  (default: delete)
     await require('./utils/punish').apply(sock, msg, {
       from, target: sender, botIsAdmin,
@@ -1868,7 +1889,11 @@ const handleAutoLinkShield = async (sock, msg, groupMetadata) => {
     if (senderIsAdmin) return false;            // genuine admin apni marzi se link share kar sakta hai
 
     const botIsAdmin = await isBotAdmin(sock, from, groupMetadata);
-    if (!botIsAdmin) { console.log(`[AutoLinkShield] bot is NOT admin in ${from} — cannot delete/close; make the bot a group admin.`); return false; }
+    if (!botIsAdmin) {
+      console.log(`[AutoLinkShield] bot is NOT admin in ${from} — cannot delete/close; make the bot a group admin.`);
+      _notAdminNotice(sock, from, 'Link-Shield');
+      return false;
+    }
 
     const _formsALS = require('./utils/groupStatusRevoke').resolveForms(
       groupMetadata,
