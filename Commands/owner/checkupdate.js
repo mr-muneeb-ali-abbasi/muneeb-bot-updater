@@ -72,30 +72,19 @@ module.exports = {
         else throw e1;
       }
       const remoteVer  = remote?.version  || 'unknown';
-      const remoteDate = remote?.releaseDate || remote?.date || null;
-      const changelog  = remote?.changelog || remote?.changes || null;
 
       const hasUpdate  = semverGt(remoteVer, localVer);
       const isUpToDate = !hasUpdate && !semverGt(localVer, remoteVer);
 
-      let text =
-        `╭━━━❰ 🔍 *VERSION CHECK* ❱━━━╮\n` +
-        `┃\n` +
-        `┃ 📦 Local  : *v${localVer}*${localDate ? ` (${localDate})` : ''}\n` +
-        `┃ 🌐 Remote : *v${remoteVer}*${remoteDate ? ` (${remoteDate})` : ''}\n` +
-        `┃\n`;
+      // Owner ki request: sirf itna batao ke update available hai ya nahi — koi
+      // version number ka detail, date ya changelog nahi (pehle yahan full
+      // changelog bhi print hota tha, jo ab jaan-boojh kar hata diya gaya hai).
+      let text = `╭━━━❰ 🔍 *VERSION CHECK* ❱━━━╮\n┃\n`;
 
       if (hasUpdate) {
         text +=
-          `┃ 🚀 *NEW UPDATE AVAILABLE!*\n` +
-          `┃\n`;
-        if (changelog) {
-          text += `┃ 📋 *Changelog:*\n`;
-          const lines = String(changelog).split('\n').slice(0, 5);
-          for (const l of lines) text += `┃  • ${l.trim()}\n`;
-          text += `┃\n`;
-        }
-        text +=
+          `┃ 🚀 *Naya update available hai!*\n` +
+          `┃\n` +
           `┃ ⬇️ Update karne ke liye:\n` +
           `┃  *${extra.prefix || '.'}update*\n` +
           `┃\n`;
